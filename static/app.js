@@ -1203,54 +1203,201 @@ function slug(s) {
 
 /* ============================================================
    Voice transcription for the notetaker
-   Uses the browser speech-to-text (Web Speech API). The transcript is
-   sent to the local notetaker and written to the local notes file.
+   Local in-browser Whisper (static/vendor/browser-whisper.js). The sound
+   is recorded, cut into phrases and transcribed inside this browser tab.
+   No speech service is called, so the audio never leaves the computer.
+   Only the final text goes to the local notetaker and the notes file.
+   The model file is downloaded once (about 120 MB) and cached by the
+   browser; later runs load it from that cache.
    ============================================================ */
-const speech = { rec: null, active: false };
+const SPEECH_MODEL = 'whisper-tiny';   // onnx-community/whisper-tiny, runs locally
+const speech = {
+  active: false, gen: 0,
+  stream: null, ctx: null, src: null, node: null, mute: null, rate: 48000,
+  whisper: null, modelReady: null, queue: [], busy: false,
+  frames: [], preroll: [], speaking: false, noise: 0, dur: 0, sil: 0,
+};
 
 function startSpeech() {
-  const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
-  if (!SR || speech.active) return;
-  let rec;
-  try { rec = new SR(); } catch { return; }
-  rec.continuous = true;
-  rec.interimResults = false;
-  rec.lang = 'en-US';
-  rec.onresult = (ev) => {
-    for (let i = ev.resultIndex; i < ev.results.length; i++) {
-      const r = ev.results[i];
-      if (!r.isFinal) continue;
-      const text = String((r[0] && r[0].transcript) || '').trim();
-      if (text) sendSpeech(text);
-    }
-  };
-  rec.onerror = (ev) => {
-    const err = (ev && ev.error) || 'error';
-    if (err === 'no-speech' || err === 'aborted') return;
-    speech.active = false;
-    const msg = (err === 'not-allowed' || err === 'service-not-allowed' || err === 'audio-capture')
-      ? 'Voice notes are off: ' + err
-      : 'Voice notes stopped: ' + err;
-    showToast(msg, true);
-  };
-  rec.onend = () => {
-    if (!speech.active) return;
-    /* Chrome ends recognition after a pause: start it again. */
-    setTimeout(() => {
-      if (!speech.active || speech.rec !== rec) return;
-      try { rec.start(); } catch { /* ignore */ }
-    }, 250);
-  };
-  speech.rec = rec;
+  if (speech.active) return;
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+    showToast('Voice notes are off: microphone not available', true);
+    return;
+  }
+  const AC = window.AudioContext || window.webkitAudioContext;
+  if (!AC) {
+    showToast('Voice notes are off: audio capture not supported', true);
+    return;
+  }
   speech.active = true;
-  try { rec.start(); } catch { speech.active = false; speech.rec = null; }
+  speech.gen += 1;
+  speech.queue = []; speech.busy = false;
+  speech.frames = []; speech.preroll = [];
+  speech.speaking = false; speech.noise = 0; speech.dur = 0; speech.sil = 0;
+  /* Start loading the local model now; the mic opens at the same time. */
+  loadSpeechModel();
+  navigator.mediaDevices.getUserMedia({
+    audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true },
+  }).then((stream) => {
+    if (!speech.active) {
+      stream.getTracks().forEach((t) => t.stop());
+      return;
+    }
+    speech.stream = stream;
+    const ctx = new AC();
+    speech.ctx = ctx;
+    speech.rate = ctx.sampleRate || 48000;
+    if (ctx.state === 'suspended') { try { ctx.resume(); } catch { /* ignore */ } }
+    const src = ctx.createMediaStreamSource(stream);
+    speech.src = src;
+    const node = ctx.createScriptProcessor(4096, 1, 1);
+    speech.node = node;
+    node.onaudioprocess = (ev) => {
+      if (speech.active) speechFrame(ev.inputBuffer.getChannelData(0));
+    };
+    const mute = ctx.createGain();
+    mute.gain.value = 0;            /* keep the mic silent on the speakers */
+    speech.mute = mute;
+    src.connect(node);
+    node.connect(mute);
+    mute.connect(ctx.destination);
+  }).catch((err) => {
+    speech.active = false;
+    const name = (err && err.name) || '';
+    const why = (name === 'NotAllowedError' || name === 'SecurityError')
+      ? 'microphone permission denied'
+      : ((err && err.message) || name || 'microphone unavailable');
+    showToast('Voice notes are off: ' + why, true);
+  });
 }
 
 function stopSpeech() {
   speech.active = false;
-  const rec = speech.rec;
-  speech.rec = null;
-  if (rec) { try { rec.stop(); } catch { /* ignore */ } }
+  speech.gen += 1;
+  speech.queue = [];
+  speech.frames = []; speech.preroll = [];
+  speech.speaking = false; speech.dur = 0; speech.sil = 0;
+  if (speech.node) { try { speech.node.onaudioprocess = null; speech.node.disconnect(); } catch { /* ignore */ } }
+  if (speech.src) { try { speech.src.disconnect(); } catch { /* ignore */ } }
+  if (speech.mute) { try { speech.mute.disconnect(); } catch { /* ignore */ } }
+  if (speech.stream) { try { speech.stream.getTracks().forEach((t) => t.stop()); } catch { /* ignore */ } }
+  if (speech.ctx) { try { speech.ctx.close(); } catch { /* ignore */ } }
+  speech.node = speech.src = speech.mute = speech.ctx = speech.stream = null;
+  if (speech.whisper) { try { speech.whisper.dispose(); } catch { /* ignore */ } }
+  speech.whisper = null;
+  speech.modelReady = null;
+}
+
+/* Load the local Whisper worker. The browser caches the model files in
+   OPFS after the first download, so later loads need no network. */
+function loadSpeechModel() {
+  if (speech.modelReady) return speech.modelReady;
+  const gen = speech.gen;
+  showToast('Loading the local speech model. The first time takes a minute.');
+  speech.modelReady = import('/vendor/browser-whisper.js')
+    .then((mod) => {
+      const w = new mod.BrowserWhisper({ model: SPEECH_MODEL, language: 'en' });
+      return w.downloadModel({ model: SPEECH_MODEL }).then(() => {
+        if (!speech.active || speech.gen !== gen) {
+          try { w.dispose(); } catch { /* ignore */ }
+          return false;
+        }
+        speech.whisper = w;
+        return true;
+      });
+    })
+    .catch(() => {
+      if (speech.gen !== gen) return false;
+      speech.modelReady = null;
+      speech.active = false;
+      speech.gen += 1;
+      showToast('Voice notes stopped: could not load the local speech model', true);
+      return false;
+    });
+  return speech.modelReady;
+}
+
+/* Cut the microphone stream into phrases: wait for sound, then stop after
+   about one second of quiet (or after 15 seconds at most). */
+function speechFrame(input) {
+  const rate = speech.rate || 48000;
+  let sum = 0;
+  for (let i = 0; i < input.length; i++) sum += input[i] * input[i];
+  const rms = Math.sqrt(sum / Math.max(1, input.length));
+  const thr = Math.max(0.012, speech.noise * 3);
+  if (!speech.speaking) {
+    speech.noise = speech.noise ? speech.noise * 0.95 + rms * 0.05 : rms;
+    const keep = Math.max(1, Math.round(rate * 0.3 / input.length));
+    speech.preroll.push(input.slice());
+    if (speech.preroll.length > keep) speech.preroll.shift();
+    if (rms > thr) {
+      speech.speaking = true;
+      speech.frames = speech.preroll.slice();
+      speech.preroll = [];
+      speech.dur = 0;
+      for (const f of speech.frames) speech.dur += f.length;
+      speech.sil = 0;
+    }
+    return;
+  }
+  speech.frames.push(input.slice());
+  speech.dur += input.length;
+  if (rms > thr) speech.sil = 0;
+  else speech.sil += input.length;
+  if (speech.sil > rate * 0.9 || speech.dur > rate * 15) flushSpeech();
+}
+
+function flushSpeech() {
+  const frames = speech.frames;
+  speech.frames = [];
+  speech.speaking = false; speech.sil = 0; speech.dur = 0;
+  let total = 0;
+  for (const f of frames) total += f.length;
+  if (total < speech.rate * 0.4) return;
+  const pcm = new Float32Array(total);
+  let off = 0;
+  for (const f of frames) { pcm.set(f, off); off += f.length; }
+  speech.queue.push(resample16k(pcm, speech.rate));
+  drainSpeech();
+}
+
+/* Whisper takes 16 kHz mono samples; the browser may capture 44.1/48 kHz. */
+function resample16k(pcm, rate) {
+  if (!rate || rate === 16000) return pcm;
+  const ratio = rate / 16000;
+  const out = new Float32Array(Math.max(1, Math.floor(pcm.length / ratio)));
+  for (let i = 0; i < out.length; i++) {
+    const pos = i * ratio;
+    const i0 = Math.floor(pos);
+    const i1 = Math.min(pcm.length - 1, i0 + 1);
+    const w = pos - i0;
+    out[i] = pcm[i0] * (1 - w) + pcm[i1] * w;
+  }
+  return out;
+}
+
+/* Transcribe queued phrases one at a time and send the text to the notes. */
+async function drainSpeech() {
+  if (speech.busy) return;
+  const gen = speech.gen;
+  speech.busy = true;
+  try {
+    while (speech.queue.length && speech.active && speech.gen === gen) {
+      const pcm = speech.queue.shift();
+      const ready = await loadSpeechModel();
+      if (!ready || !speech.active || speech.gen !== gen) break;
+      let segs = [];
+      try {
+        segs = await speech.whisper.transcribePCM(pcm).collect();
+      } catch { segs = []; }
+      const text = (segs || []).map((s) => (s && s.text) || '').join(' ').replace(/\s+/g, ' ').trim();
+      if (!text || !speech.active || speech.gen !== gen) continue;
+      if (/^[\[(].*[\])]$/.test(text)) continue;   /* [Music], (silence), ... */
+      sendSpeech(text);
+    }
+  } finally {
+    if (speech.gen === gen) speech.busy = false;
+  }
 }
 
 function sendSpeech(text) {

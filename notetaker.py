@@ -4,8 +4,8 @@ The notetaker sits idle. It launches only when an exercise starts (the app
 calls POST /api/notetaker/start when Present opens). While the exercise runs,
 one background thread writes every response the team records - the roles
 selected, each inject response per role, each decision answer per question and
-role, and each spoken phrase that the browser speech-to-text transcribes - into
-a local markdown notes file:
+role, and each spoken phrase that the browser transcribes with the local
+in-browser Whisper model - into a local markdown notes file:
 
     data/notes/<YYYY-MM-DD>-<exercise-slug>.md
 

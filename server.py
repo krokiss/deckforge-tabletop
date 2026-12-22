@@ -37,6 +37,10 @@ MIME = {
     ".json": "application/json; charset=utf-8",
     ".md": "text/markdown; charset=utf-8",
     ".txt": "text/plain; charset=utf-8",
+    ".wasm": "application/wasm",
+    ".mjs": "application/javascript; charset=utf-8",
+    ".onnx": "application/octet-stream",
+    ".bin": "application/octet-stream",
 }
 
 store = Store()
@@ -1585,15 +1589,16 @@ class Handler(BaseHTTPRequestHandler):
     def _send(self, code, body, ctype="application/json; charset=utf-8", headers=None):
         if isinstance(body, str):
             body = body.encode("utf-8")
+        hdrs = dict(headers or {})
         self.send_response(code)
         self.send_header("Content-Type", ctype)
         self.send_header("Content-Length", str(len(body)))
-        self.send_header("Cache-Control", "no-store")
+        self.send_header("Cache-Control", hdrs.pop("Cache-Control", "no-store"))
         # security hardening headers (harmless locally, useful when deployed)
         self.send_header("X-Content-Type-Options", "nosniff")
         self.send_header("Referrer-Policy", "same-origin")
         self.send_header("X-Frame-Options", "SAMEORIGIN")
-        for k, v in (headers or {}).items():
+        for k, v in hdrs.items():
             self.send_header(k, v)
         self.end_headers()
         self.wfile.write(body)
@@ -1668,15 +1673,22 @@ class Handler(BaseHTTPRequestHandler):
         return "df_session=%s; HttpOnly; SameSite=Lax; Path=/; Max-Age=%d" % (tok, AUTH_TTL)
 
     def _static(self, name):
-        safe = os.path.basename(name)
-        full = os.path.join(STATIC, safe)
-        if not os.path.isfile(full):
+        rel = name.replace("\\", "/").strip("/")
+        parts = [p for p in rel.split("/") if p]
+        root = os.path.abspath(STATIC)
+        bad = (not parts or any(p in (".", "..") or ":" in p for p in parts))
+        full = "" if bad else os.path.abspath(os.path.join(root, *parts))
+        if bad or not full.startswith(root + os.sep) or not os.path.isfile(full):
             self._json(404, {"error": "not found"})
             return
-        ext = os.path.splitext(safe)[1].lower()
+        ext = os.path.splitext(full)[1].lower()
         ctype = MIME.get(ext, "application/octet-stream")
         with open(full, "rb") as f:
-            self._send(200, f.read(), ctype, {"Cache-Control": "no-cache"})
+            data = f.read()
+        # Vendor libraries (the local speech model loader) change rarely:
+        # let the browser cache them. Everything else stays no-cache.
+        extra = {"Cache-Control": "public, max-age=86400"} if parts[0] == "vendor" else {"Cache-Control": "no-cache"}
+        self._send(200, data, ctype, extra)
 
     # -- routes -------------------------------------------------------------
 
@@ -1745,7 +1757,7 @@ class Handler(BaseHTTPRequestHandler):
                 self._json(404, {"error": "unknown endpoint"})
         else:
             name = path.lstrip("/")
-            if name and "/" not in name and os.path.exists(os.path.join(STATIC, name)):
+            if name and name != "api" and not name.startswith("api/"):
                 self._static(name)
             else:
                 self._json(404, {"error": "not found"})
