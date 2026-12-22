@@ -1228,6 +1228,14 @@ async function openPresent() {
     });
     els.presentOverlay.hidden = false;
     els.presentFrame.srcdoc = html;
+    /* Background notetaker: it launches only when the exercise starts. */
+    api('/api/notetaker/start', {
+      method: 'POST',
+      body: JSON.stringify({
+        deckId: state.deckId, name: state.name,
+        slides: (state.slides || []).map((sl) => ({ name: sl.name })),
+      }),
+    }).catch(() => {});
     els.presentFrame.addEventListener('load', () => {
       try { els.presentFrame.contentWindow.focus(); } catch { /* ignore */ }
     });
@@ -1236,11 +1244,16 @@ async function openPresent() {
   }
 }
 
-function closePresent() {
+function closePresent(reason) {
   if (els.presentOverlay.hidden) return;
   if (document.fullscreenElement && document.exitFullscreen) document.exitFullscreen();
   els.presentOverlay.hidden = true;
   els.presentFrame.srcdoc = '';
+  /* Close the notetaker session and write the closing summary. */
+  api('/api/notetaker/stop', {
+    method: 'POST',
+    body: JSON.stringify({ deckId: state.deckId, reason: reason || 'closed' }),
+  }).catch(() => {});
 }
 
 /* End Exercise — close presentation + download After-Action Report */
@@ -1291,7 +1304,7 @@ async function endExercise() {
       liveResponses = { roles, items };
     }
   } catch { /* cross-origin or iframe gone — continue without live data */ }
-  closePresent();
+  closePresent('completed');
   
   // Save the completed exercise to history (server + localStorage backup)
   const full = state.decks.find(d => d.id === state.deckId) || { name: state.name, slides: state.slides };
@@ -1738,6 +1751,13 @@ function bindEvents() {
     /* Closing slide's "Generate AAR & Executive Summary" button ends the
        exercise, saving it to history and downloading the report. */
     if (e.data && e.data.type === 'deckforge:end-exercise') endExercise();
+    /* Background notetaker: every saved response, as it is saved. */
+    if (e.data && e.data.type === 'deckforge:capture') {
+      api('/api/notetaker/capture', {
+        method: 'POST',
+        body: JSON.stringify({ deckId: state.deckId, event: e.data.capture || {} }),
+      }).catch(() => {});
+    }
   });
 
   // Fullscreen the whole present overlay (Exit button included), so a

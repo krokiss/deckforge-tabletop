@@ -19,6 +19,7 @@ import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlsplit
 
+import notetaker
 import renderer
 from scenarios import map_owner
 from store import Store
@@ -546,6 +547,26 @@ INJECT_JS = r"""
   slides.forEach(function (s, i) { if (s.querySelector('.inj-widget')) injectIdx.push(i); });
   var injectLast = injectIdx.length ? injectIdx[injectIdx.length - 1] : -1;
 
+  /* Background notetaker: report every saved response to the host app. */
+  function noteCapture(kind, idx, payload) {
+    try {
+      if (!window.parent || window.parent === window) return;
+      var data = payload || {};
+      data.kind = kind;
+      data.slide = idx;
+      data.name = (slides[idx] && slides[idx].getAttribute('data-name')) || '';
+      window.parent.postMessage({ type: 'deckforge:capture', capture: data }, '*');
+    } catch (e) {}
+  }
+  function decLabels(slide) {
+    var out = {};
+    slide.querySelectorAll('.dec-q').forEach(function (q) {
+      var lab = q.querySelector('.dec-q-label');
+      out[String(q.dataset.qidx)] = lab ? (lab.textContent || '').trim() : '';
+    });
+    return out;
+  }
+
   function esc(s) {
     return String(s == null ? '' : s).replace(/[&<>"''\u2018\u2019]/g, function (c) {
       return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&rsquo;',"\u2018":'&lsquo;',"\u2019":'&rsquo;'}[c] || c;
@@ -802,6 +823,7 @@ INJECT_JS = r"""
         .map(function (i) { return i.value; });
       participatingRoles = picked;
       responses[idx] = picked.length ? ('Participating roles: ' + picked.join(', ')) : 'No roles selected.';
+      noteCapture('roles', idx, { roles: picked });
       // Rebuild ALL inject grids with the confirmed roles
       slides.forEach(function (s, si) {
         var injW = s.querySelector('.inj-widget[data-role-inject]');
@@ -831,6 +853,7 @@ INJECT_JS = r"""
       var decAns = collectDecRoleResponses(dSlide.querySelector('.dec-widget'));
       if (!Object.keys(decAns).length) return;
       decResponses[dIdx] = decAns;
+      noteCapture('decision', dIdx, { answers: decAns, labels: decLabels(dSlide) });
       // Also update the widget display
       var dw = dSlide.querySelector('.dec-widget');
       if (dw) {
@@ -859,6 +882,7 @@ INJECT_JS = r"""
     var roleRes = collectRoleResponses(slide);
     if (Object.keys(roleRes).length) {
       responses[idx] = roleRes;
+      noteCapture('inject', idx, { responses: roleRes });
     } else {
       responses[idx] = { 'Team': 'No response recorded.' };
     }
@@ -1689,6 +1713,16 @@ class Handler(BaseHTTPRequestHandler):
                     self._json(404, {"error": "deck not found"})
             elif path == "/api/completed-exercises":
                 self._json(200, store.list_completed_exercises())
+            elif path == "/api/notetaker/status":
+                self._json(200, notetaker.NOTETAKER.status())
+            elif path == "/api/notetaker/notes":
+                st = notetaker.NOTETAKER.status()
+                np = st.get("path") or ""
+                text = ""
+                if np and os.path.exists(np):
+                    with open(np, encoding="utf-8") as f:
+                        text = f.read()
+                self._json(200, {"running": bool(st.get("running")), "path": np, "text": text})
             elif path == "/api/history/export":
                 # Pull every completed run as one downloadable JSON file.
                 items = store.list_completed_exercises()
@@ -1785,6 +1819,15 @@ class Handler(BaseHTTPRequestHandler):
             self._send(200, full, ctype, {
                 "Content-Disposition": "attachment; filename*=UTF-8''%s.%s" % (slug, ext)
             })
+        elif path == "/api/notetaker/start":
+            b = self._body()
+            self._json(200, notetaker.NOTETAKER.start(b.get("deckId"), b.get("name"), b.get("slides")))
+        elif path == "/api/notetaker/capture":
+            b = self._body()
+            self._json(200, notetaker.NOTETAKER.capture(b.get("event"), b.get("deckId")))
+        elif path == "/api/notetaker/stop":
+            b = self._body()
+            self._json(200, notetaker.NOTETAKER.stop(b.get("reason") or "closed", b.get("deckId")))
         elif path == "/api/completed-exercises":
             b = self._body()
             # Save the completed exercise with its data, responses, and completion date
@@ -1799,6 +1842,7 @@ class Handler(BaseHTTPRequestHandler):
                 "category": b.get("category", ""),
             }
             result = store.add_completed_exercise(exercise_data)
+            notetaker.NOTETAKER.stop("completed", b.get("deckId"))
             self._json(201, result)
         else:
             self._json(404, {"error": "unknown endpoint"})

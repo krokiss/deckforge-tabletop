@@ -26,3 +26,6 @@ data/history/
 
 # Live-site password for weekly.py (never committed)
 data/.live_password
+
+# Notetaker notes from live exercises (local only, like history)
+data/notes/
