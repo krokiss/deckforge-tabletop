@@ -3,8 +3,9 @@
 The notetaker sits idle. It launches only when an exercise starts (the app
 calls POST /api/notetaker/start when Present opens). While the exercise runs,
 one background thread writes every response the team records - the roles
-selected, each inject response per role and each decision answer per question
-and role - into a local markdown notes file:
+selected, each inject response per role, each decision answer per question and
+role, and each spoken phrase that the browser speech-to-text transcribes - into
+a local markdown notes file:
 
     data/notes/<YYYY-MM-DD>-<exercise-slug>.md
 
@@ -220,12 +221,21 @@ class Notetaker:
             if isinstance(answers, dict) and answers:
                 sess["entries"].append({"ts": ts, "kind": "decision", "slide": slide,
                                         "answers": answers, "labels": labels})
+        elif kind == "speech":
+            # One final phrase from the browser speech-to-text (the speaker).
+            text = _clean(ev.get("text"))
+            if text:
+                sess["entries"].append({"ts": ts, "kind": "speech", "text": text,
+                                        "speaker": _clean(ev.get("speaker"))})
+            else:
+                return
         else:
             return
         sess["last_event"] = ts
         _write(sess["path"], self._render(sess, None, final=False))
         with self._lock:
             self._state = dict(self._state, captured=len(sess["entries"]),
+                               transcript=sum(1 for e in sess["entries"] if e["kind"] == "speech"),
                                last_event=_now_str(ts), path=sess["path"])
 
     def _finish(self, reason="closed", deck_id=None):
@@ -243,22 +253,27 @@ class Notetaker:
             self._state = {"running": False, "path": sess["path"], "exercise": sess["deck_name"],
                            "started": _now_str(sess["started_ts"]),
                            "ended": _now_str(now), "reason": reason,
-                           "captured": len(sess["entries"])}
+                           "captured": len(sess["entries"]),
+                           "transcript": sum(1 for e in sess["entries"] if e["kind"] == "speech")}
         print("[notetaker] finished: %s (%s, %d captures) -> %s"
               % (sess["deck_name"], reason, len(sess["entries"]), os.path.basename(sess["path"])))
 
     # -- markdown -----------------------------------------------------------
 
     def _render(self, sess, reason, final):
+        spoken = [e for e in sess["entries"] if e["kind"] == "speech"]
+        written = len(sess["entries"]) - len(spoken)
         out = ["# Exercise notes - %s" % sess["deck_name"], ""]
         out.append("- **Deck:** %s" % sess["deck_name"])
         out.append("- **Started:** %s" % _now_str(sess["started_ts"]))
         if final:
             out.append("- **Ended:** %s (%s)" % (_now_str(sess.get("ended_ts")), reason))
-            out.append("- **Notes captured:** %d" % len(sess["entries"]))
+            out.append("- **Notes captured:** %d" % written)
+            out.append("- **Transcript lines:** %d" % len(spoken))
         else:
             out.append("- **Ended:** still running")
-            out.append("- **Notes captured so far:** %d" % len(sess["entries"]))
+            out.append("- **Notes captured so far:** %d" % written)
+            out.append("- **Transcript lines so far:** %d" % len(spoken))
         out.append("- **Written by:** DeckForge background notetaker (local only)")
         out.append("")
 
@@ -266,10 +281,12 @@ class Notetaker:
             out += ["## Participants", "", "- " + ", ".join(sess["roles"]), ""]
 
         out += ["## Notes", ""]
-        if not sess["entries"]:
+        if not written:
             out += ["_Waiting for the first response._", ""]
 
         for e in sess["entries"]:
+            if e["kind"] == "speech":
+                continue                # listed in the transcript section below
             stamp = time.strftime("%H:%M:%S", time.localtime(e["ts"]))
             if e["kind"] == "roles":
                 out.append("### %s - Roles selected" % stamp)
@@ -294,6 +311,15 @@ class Notetaker:
                     for role, text in roles.items():
                         out.append("- **%s:** %s" % (role, _clean(text)))
                     out.append("")
+
+        out += ["## Transcript (voice)", ""]
+        if not spoken:
+            out += ["_No speech was transcribed._", ""]
+        for e in spoken:
+            stamp = time.strftime("%H:%M:%S", time.localtime(e["ts"]))
+            who = (" (%s)" % e["speaker"]) if e.get("speaker") else ""
+            out.append("- **%s**%s: %s" % (stamp, who, e["text"]))
+            out.append("")
 
         if final:
             out += self._summary(sess)
@@ -343,13 +369,16 @@ class Notetaker:
                 pairs = []
                 for roles in (e.get("answers") or {}).values():
                     pairs += [(r, t) for r, t in (roles or {}).items()]
+            elif e["kind"] == "speech":
+                pairs = [(e.get("speaker") or "Speaker", e.get("text") or "")]
             else:
                 pairs = []
             for role, text in pairs:
+                where = "Transcript" if e["kind"] == "speech" else e["slide"]
                 for q in _lines_with(text, ("?",)):
-                    questions.append("%s (%s): %s" % (role, e["slide"], q))
+                    questions.append("%s (%s): %s" % (role, where, q))
                 for f in _lines_with(text, _FOLLOW_UP_WORDS):
-                    follow_ups.append("%s (%s): %s" % (role, e["slide"], f))
+                    follow_ups.append("%s (%s): %s" % (role, where, f))
 
         out += ["## Open questions raised in the notes", ""]
         out += (["- " + q for q in dict.fromkeys(questions)] or ["- None found."])

@@ -1201,6 +1201,65 @@ function slug(s) {
   return (s || 'presentation').toLowerCase().replace(/[^\w\- ]+/g, '').trim().replace(/\s+/g, '-') || 'presentation';
 }
 
+/* ============================================================
+   Voice transcription for the notetaker
+   Uses the browser speech-to-text (Web Speech API). The transcript is
+   sent to the local notetaker and written to the local notes file.
+   ============================================================ */
+const speech = { rec: null, active: false };
+
+function startSpeech() {
+  const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+  if (!SR || speech.active) return;
+  let rec;
+  try { rec = new SR(); } catch { return; }
+  rec.continuous = true;
+  rec.interimResults = false;
+  rec.lang = 'en-US';
+  rec.onresult = (ev) => {
+    for (let i = ev.resultIndex; i < ev.results.length; i++) {
+      const r = ev.results[i];
+      if (!r.isFinal) continue;
+      const text = String((r[0] && r[0].transcript) || '').trim();
+      if (text) sendSpeech(text);
+    }
+  };
+  rec.onerror = (ev) => {
+    const err = (ev && ev.error) || 'error';
+    if (err === 'no-speech' || err === 'aborted') return;
+    speech.active = false;
+    const msg = (err === 'not-allowed' || err === 'service-not-allowed' || err === 'audio-capture')
+      ? 'Voice notes are off: ' + err
+      : 'Voice notes stopped: ' + err;
+    showToast(msg, true);
+  };
+  rec.onend = () => {
+    if (!speech.active) return;
+    /* Chrome ends recognition after a pause: start it again. */
+    setTimeout(() => {
+      if (!speech.active || speech.rec !== rec) return;
+      try { rec.start(); } catch { /* ignore */ }
+    }, 250);
+  };
+  speech.rec = rec;
+  speech.active = true;
+  try { rec.start(); } catch { speech.active = false; speech.rec = null; }
+}
+
+function stopSpeech() {
+  speech.active = false;
+  const rec = speech.rec;
+  speech.rec = null;
+  if (rec) { try { rec.stop(); } catch { /* ignore */ } }
+}
+
+function sendSpeech(text) {
+  api('/api/notetaker/capture', {
+    method: 'POST',
+    body: JSON.stringify({ deckId: state.deckId, event: { kind: 'speech', text } }),
+  }).catch(() => {});
+}
+
 async function openPresent() {
   // If deck is selected but not loaded, load it first
   if (state.deckId && !state.slides.length) {
@@ -1236,6 +1295,8 @@ async function openPresent() {
         slides: (state.slides || []).map((sl) => ({ name: sl.name })),
       }),
     }).catch(() => {});
+    /* The notetaker listens to the speaker while the exercise runs. */
+    startSpeech();
     els.presentFrame.addEventListener('load', () => {
       try { els.presentFrame.contentWindow.focus(); } catch { /* ignore */ }
     });
@@ -1246,6 +1307,7 @@ async function openPresent() {
 
 function closePresent(reason) {
   if (els.presentOverlay.hidden) return;
+  stopSpeech();
   if (document.fullscreenElement && document.exitFullscreen) document.exitFullscreen();
   els.presentOverlay.hidden = true;
   els.presentFrame.srcdoc = '';
