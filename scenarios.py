@@ -11,6 +11,11 @@ import re
 IT = "INFORMATION TECHNOLOGY"
 BO = "BUSINESS OPERATIONS"
 
+from bcp import (BCP, BCP_SCENARIOS, BCP_OBJECTIVES, BCP_ROLES,
+                 BCP_META_DEFAULT, BCP_ASSESSMENT_DEFAULT, BCP_CAPABILITY_DEFAULT,
+                 BCP_FRAMEWORK_ALIGNMENT, BCP_KPIS, BCP_DECISIONS_REQUESTED,
+                 BCP_EVIDENCE_PACK, BCP_ROADMAP)
+
 # --------------------------------------------------------------------------- #
 # After Action Executive Summary template data (audit-readiness layer).       #
 # These follow the standard executive-summary template: framework alignment,  #
@@ -251,7 +256,24 @@ _IT_AAR = {
 }
 
 
+# Church & Dwight BCP group: same AAR shape, continuity evidence and
+# notification clocks instead of malware and forensics.
+_BCP_AAR = {
+    "meta": BCP_META_DEFAULT,
+    "assessment": BCP_ASSESSMENT_DEFAULT,
+    "score": AAR_SCORE_DEFAULT,
+    "capability": BCP_CAPABILITY_DEFAULT,
+    "framework": BCP_FRAMEWORK_ALIGNMENT,
+    "kpis": BCP_KPIS,
+    "decisions": BCP_DECISIONS_REQUESTED,
+    "evidence": BCP_EVIDENCE_PACK,
+    "roadmap": BCP_ROADMAP,
+}
+
+
 def _aar(cat):
+    if cat == BCP:
+        return _BCP_AAR
     return _BPO_AAR if cat == BO else _IT_AAR
 
 
@@ -294,6 +316,9 @@ _DEFAULT_ROLES = {
         {"role": "Executive Leadership", "owner": "C-suite", "concern": "Continuity funding & governance (A.5.24)"},
     ],
 }
+
+_DEFAULT_OBJECTIVES[BCP] = BCP_OBJECTIVES
+_DEFAULT_ROLES[BCP] = BCP_ROLES
 
 _CLAUSE_NOTE = ("ISO/IEC 27002:2022 is the code of practice that guides implementation "
                 "of the Annex A controls referenced above.")
@@ -543,11 +568,16 @@ def deck_story(deck):
 
 
 def _kicker(s):
-    kind = ("Business Continuity Tabletop" if s["category"] == BO
-            else "Cyber Incident Tabletop")
+    cat = s["category"]
+    if cat == BCP:
+        kind, label = "Business Continuity Tabletop", "Church & Dwight BCP"
+    elif cat == BO:
+        kind, label = "Business Continuity Tabletop", cat.title()
+    else:
+        kind, label = "Cyber Incident Tabletop", cat.title()
     return ("%s · ISO/IEC 27001:2022 & ISO/IEC 27002:2022 · %s · %s · "
             "90 minutes · Facilitated discussion"
-            % (kind, s["category"].title(), s["difficulty"].title()))
+            % (kind, label, s["difficulty"].title()))
 
 
 def inject_slides(injs):
@@ -1445,5 +1475,7 @@ SCENARIOS = [
         "next_step": "Verification-controls review within 5 working days; care desk briefing refreshed this month.",
     },
 ]
+
+SCENARIOS.extend(BCP_SCENARIOS)
 
 SCENARIO_DECKS = [_build_deck(s) for s in SCENARIOS]

@@ -105,11 +105,18 @@ const SCENARIOS = [
   { title: 'Complete Power Outage at HQ', cat: 'BO', diff: 'ADVANCED', desc: 'A multi-hour power outage takes the client customer-care center offline mid peak call window.' },
   { title: 'Geopolitic Concerns Reducing Workforce Availability', cat: 'BO', diff: 'ADVANCED', desc: 'A health crisis removes 60% of the workforce from the client customer-care program.' },
   { title: 'Vishing Attack', cat: 'BO', diff: 'INTERMEDIATE', desc: 'Spoofed calls to the care desk harvest customer data and trigger fraudulent account changes.' },
+  /* Church & Dwight BCP group - one exercise per BCP activation trigger */
+  { title: 'BCP 1 - Loss of CXOne Telephony', cat: 'BCP', diff: 'ADVANCED', desc: 'The cloud contact-centre platform that carries every consumer call stops loading. Agents still have CRM access, but no call can be answered or routed.' },
+  { title: 'BCP 2 - Extreme Weather or Single-Site Outage', cat: 'BCP', diff: 'INTERMEDIATE', desc: 'A winter storm closes the Neenah site on a peak consumer care day. Work from home starts, then a regional outage takes part of the remote workforce offline.' },
+  { title: 'BCP 3 - Loss of Salesforce CRM and Knowledge Base', cat: 'BCP', diff: 'ADVANCED', desc: 'CXOne telephony still works but the Salesforce CRM and knowledge base are down. Agents must capture consumer contacts on the manual SharePoint form until the CRM returns.' },
+  { title: 'BCP 4 - Loss of Network Connectivity or VPN', cat: 'BCP', diff: 'INTERMEDIATE', desc: 'The Alta network and VPN go down. Agents cannot reach CXOne or Salesforce from the office, and the team must move to work from home and log in outside the Alta network.' },
+  { title: 'BCP 5 - Cyber Incident at Alta', cat: 'BCP', diff: 'ADVANCED', desc: "A security incident hits Alta's own systems. Church & Dwight systems and the cloud applications (CXOne, Salesforce, Teams) still work, but the client must be notified in writing within 24 hours." },
 ];
 
 const CAT_META = {
   IT: { label: 'INFORMATION TECHNOLOGY', cls: 'cat-it', icon: `<svg viewBox="0 0 16 16" width="15" height="15"><path d="M8 1.5l5 2v4c0 3.2-2.1 5.7-5 7-2.9-1.3-5-3.8-5-7v-4z" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/><path d="M5.6 8l1.7 1.7 3-3.4" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg>` },
   BO: { label: 'BUSINESS OPERATIONS', cls: 'cat-bo', icon: `<svg viewBox="0 0 16 16" width="15" height="15"><path d="M1.5 8h3l2-5 3 9 2-4h3" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>` },
+  BCP: { label: 'CHURCH & DWIGHT BCP', cls: 'cat-bcp', icon: `<svg viewBox="0 0 16 16" width="15" height="15"><path d="M2 3.2h7.2a1.8 1.8 0 011.8 1.8v8.2H3.8A1.8 1.8 0 012 11.4z" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/><path d="M11 5.4h1.6a1.6 1.6 0 011.6 1.6v6.2h-3.2" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/><path d="M4.6 6.2h4.2M4.6 8.6h4.2" stroke="currentColor" stroke-width="1.2" stroke-linecap="round"/></svg>` },
 };
 
 function scenarioDeckName(title) {
@@ -1296,7 +1303,7 @@ async function endExercise() {
     liveResponses: liveResponses,
     injects: full.injects || state.injects || [],
     slides: full.slides || state.slides,
-    category: (full.meta && full.meta.cat) || '',
+    category: _ceCatKey({ category: (state.meta && state.meta.cat) || (full.meta && full.meta.cat) || '', name: full.name || state.name }),
   };
   try {
     const result = await api('/api/completed-exercises', {
@@ -1834,6 +1841,20 @@ async function loadCompletedExercises() {
   }
 }
 
+/* Which exercise group a completed run belongs to: IT, BO or the
+   Church & Dwight BCP group. Older runs were saved without a category,
+   so fall back to the scenario title in the library catalog. */
+function _ceCatKey(ex) {
+  const raw = String((ex && ex.category) || '').trim().toUpperCase();
+  if (raw.includes('BCP') || raw.includes('CHURCH')) return 'BCP';
+  if (raw === 'IT' || raw.includes('INFORMATION TECHNOLOGY')) return 'IT';
+  if (raw === 'BO' || raw.includes('BUSINESS OPERATIONS')) return 'BO';
+  const title = String((ex && (ex.name || ex.deck_name)) || '')
+    .replace(/^Table Top Exercise\s*\u00b7\s*/, '').trim();
+  const hit = SCENARIOS.find((s) => s.title === title);
+  return hit ? hit.cat : '';
+}
+
 function renderDashboard() {
   const statsEl = document.getElementById('dash-stats');
   const historyEl = document.getElementById('dash-history');
@@ -1841,8 +1862,9 @@ function renderDashboard() {
 
   // Calculate stats
   const totalExercises = completedExercises.length;
-  const itCount = completedExercises.filter(e => e.category === 'IT').length;
-  const boCount = completedExercises.filter(e => e.category === 'BO').length;
+  const itCount = completedExercises.filter(e => _ceCatKey(e) === 'IT').length;
+  const boCount = completedExercises.filter(e => _ceCatKey(e) === 'BO').length;
+  const bcpCount = completedExercises.filter(e => _ceCatKey(e) === 'BCP').length;
   const thisMonth = completedExercises.filter(e => {
     const d = new Date(e.completed_date || e.completedDate);
     const now = new Date();
@@ -1861,6 +1883,10 @@ function renderDashboard() {
     <div class="dash-stat${selectedStatFilter === 'bo' ? ' active' : ''}" data-stat="bo">
       <div class="dash-stat-value">${boCount}</div>
       <div class="dash-stat-label">Business Operations</div>
+    </div>
+    <div class="dash-stat${selectedStatFilter === 'bcp' ? ' active' : ''}" data-stat="bcp">
+      <div class="dash-stat-value">${bcpCount}</div>
+      <div class="dash-stat-label">Church &amp; Dwight BCP</div>
     </div>
     <div class="dash-stat${selectedStatFilter === 'month' ? ' active' : ''}" data-stat="month">
       <div class="dash-stat-value">${thisMonth}</div>
@@ -1881,9 +1907,11 @@ function renderDashboard() {
   // Apply filter to exercises
   let filtered = completedExercises;
   if (selectedStatFilter === 'it') {
-    filtered = completedExercises.filter(e => e.category === 'IT');
+    filtered = completedExercises.filter(e => _ceCatKey(e) === 'IT');
   } else if (selectedStatFilter === 'bo') {
-    filtered = completedExercises.filter(e => e.category === 'BO');
+    filtered = completedExercises.filter(e => _ceCatKey(e) === 'BO');
+  } else if (selectedStatFilter === 'bcp') {
+    filtered = completedExercises.filter(e => _ceCatKey(e) === 'BCP');
   } else if (selectedStatFilter === 'month') {
     const now = new Date();
     filtered = completedExercises.filter(e => {
@@ -1892,7 +1920,7 @@ function renderDashboard() {
     });
   }
 
-  const filterLabel = selectedStatFilter === 'it' ? 'IT' : selectedStatFilter === 'bo' ? 'Business Operations' : selectedStatFilter === 'month' ? 'This Month' : '';
+  const filterLabel = selectedStatFilter === 'it' ? 'IT' : selectedStatFilter === 'bo' ? 'Business Operations' : selectedStatFilter === 'bcp' ? 'Church & Dwight BCP' : selectedStatFilter === 'month' ? 'This Month' : '';
 
   if (filtered.length === 0) {
     historyEl.innerHTML = filterLabel
@@ -1923,8 +1951,9 @@ function renderDashboard() {
         ${completedExercises.map(ex => {
           const roles = (ex.live_responses && ex.live_responses.roles) || 'Not recorded';
           const dateStr = ex.completed_date || ex.completedDate || 'Unknown';
-          const catClass = ex.category === 'IT' ? 'it' : (ex.category === 'BO' ? 'bo' : '');
-          const catLabel = ex.category === 'IT' ? 'IT' : (ex.category === 'BO' ? 'BO' : ex.category || 'N/A');
+          const ceCat = _ceCatKey(ex);
+          const catClass = ceCat === 'IT' ? 'it' : (ceCat === 'BO' ? 'bo' : (ceCat === 'BCP' ? 'bcp' : ''));
+          const catLabel = ceCat === 'IT' ? 'IT' : (ceCat === 'BO' ? 'BO' : (ceCat === 'BCP' ? 'BCP' : (ex.category || 'N/A')));
           return `<tr>
             <td><strong>${esc(ex.name || 'Untitled')}</strong></td>
             <td><span class="dash-badge ${catClass}">${esc(catLabel)}</span></td>

@@ -291,6 +291,8 @@ body {
 .cat-it .cat-title { color: #22d3ee; }
 .cat-bo .cat-bar { background: var(--amber); box-shadow: 0 0 10px rgba(251, 191, 36, .5); }
 .cat-bo .cat-title { color: var(--amber); }
+.cat-bcp .cat-bar { background: #a78bfa; box-shadow: 0 0 10px rgba(167, 139, 250, .55); }
+.cat-bcp .cat-title { color: #a78bfa; }
 
 .scenario-grid {
   display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
@@ -776,6 +778,7 @@ textarea.field-input { min-height: 74px; resize: vertical; font-family: var(--mo
 }
 .dash-badge.it { background: rgba(34, 197, 94, .15); color: #22c55e; }
 .dash-badge.bo { background: rgba(234, 179, 8, .15); color: #eab308; }
+.dash-badge.bcp { background: rgba(167, 139, 250, .15); color: #a78bfa; }
 .dash-badge.completed { background: rgba(16, 185, 129, .15); color: #10b981; }
 .dash-download {
   display: inline-flex; align-items: center; gap: 5px; color: var(--accent);
