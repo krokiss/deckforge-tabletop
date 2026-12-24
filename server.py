@@ -1459,6 +1459,16 @@ def build_afteraction(name, slides, live_responses=None, completed_date=None, in
             dec_html += bullets(resps)
     if dec_html:
         tr_parts.append("<h3>Decision points</h3>" + dec_html)
+    q_rows = analyzer.capture_question_responses(slides, transcript, live_responses)
+    if q_rows and (any(r.get("captured") for r in q_rows)
+                   or analyzer.normalize_transcript(transcript)):
+        tr_parts.append(
+            "<h3>Slide questions and summarized responses</h3>"
+            + table(("Slide question", "Summarized response"),
+                    ("question", "summary"), q_rows)
+            + "<p class='aar-note'>Each response is captured from the written answers "
+              "and the transcription, then summarized. The full transcription stays in "
+              "the separate notes file.</p>")
     if tr_parts:
         parts.append(section("Timeline of Events & Decision Points (§8.6.2)", "".join(tr_parts)))
     else:

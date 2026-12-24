@@ -377,3 +377,234 @@ def analyze(transcript, live_responses=None, capability_rows=None):
         "score": score,
         "capability": _capability_rows(capability_rows, lines, hits),
     }
+
+
+# --------------------------------------------------------------------------- #
+# Responses captured for the questions on the exercise slides                #
+# --------------------------------------------------------------------------- #
+
+_Q_STOP = set("""about after again against all also and any are because been
+before being between both but can could did does doing done during each few
+for from further had has have having here how into itself just like make makes
+may might more most much must need needs now off once only other our ours out
+over own same she should some such than that the their theirs them then there
+these they this those through too under until very was we were what when where
+which while who whom why will with within would you your yours team teams
+response responses respond answer answers decision decisions point points
+critical""".split())
+
+
+def _stem(w):
+    w = w.lower()
+    if len(w) <= 3:
+        return w
+    for suf in ("ation", "ating", "ments", "ment", "ings", "ing", "ions", "ion",
+                "ness", "ity", "ies", "ied", "ed", "es", "s"):
+        if w.endswith(suf) and len(w) - len(suf) >= 3:
+            w = w[:-len(suf)]
+            break
+    if w.endswith("e") and len(w) > 3:
+        w = w[:-1]
+    return w
+
+
+def _keywords(text):
+    out = []
+    for w in re.findall(r"[a-z][a-z0-9-]{2,}", (text or "").lower()):
+        if w in _Q_STOP:
+            continue
+        st = _stem(w)
+        if st and st not in out:
+            out.append(st)
+    return out
+
+
+def _line_stems(line):
+    toks = re.findall(r"[a-z0-9]+", line.lower())
+    return {_stem(t) for t in toks if len(t) >= 2}
+
+
+def _kw_hit(kw, stems):
+    if kw in stems:
+        return True
+    if len(kw) >= 4:
+        for t in stems:
+            if len(t) >= 4 and (t.startswith(kw) or kw.startswith(t)):
+                return True
+    return False
+
+
+def _overlap(text, keywords):
+    stems = _line_stems(text)
+    return sum(1 for kw in keywords if _kw_hit(kw, stems))
+
+
+def _norm_title(text):
+    t = clean(text).lower().replace("\u2014", "-").replace("\u2013", "-")
+    return re.sub(r"\s+", " ", t)
+
+
+def _title_matches(item_title, slide_name):
+    a, b = _norm_title(item_title), _norm_title(slide_name)
+    if not a or not b:
+        return False
+    if a == b:
+        return True
+    ma = re.match(r"^(inject\s*#\s*\d+|decision\s+[a-z0-9]+)", a)
+    mb = re.match(r"^(inject\s*#\s*\d+|decision\s+[a-z0-9]+)", b)
+    if ma and mb:
+        return re.sub(r"\s+", "", ma.group(1)) == re.sub(r"\s+", "", mb.group(1))
+    return a in b or b in a
+
+
+def slide_questions(slides):
+    """Questions and response points found on the exercise slides."""
+    out = []
+    for s in (slides or []):
+        name = clean(s.get("name"))
+        data = s.get("data") if isinstance(s.get("data"), dict) else {}
+        if name.startswith("Inject #"):
+            title = clean(data.get("title"))
+            detail = clean(data.get("detail"))
+            prompt = clean(data.get("prompt")) or "Team response"
+            if prompt.lower().startswith("team response"):
+                prompt = "Team response"
+            kws = _keywords(title + " " + detail)
+            if not kws:
+                kws = _keywords(prompt)
+            out.append({"slide": name, "kind": "inject",
+                        "label": "%s \u2014 %s" % (name, prompt),
+                        "keywords": kws, "pair_response": ""})
+        elif name.startswith("Decision"):
+            pairs = data.get("pairs") or []
+            for i, p in enumerate(pairs):
+                if not isinstance(p, dict):
+                    continue
+                q = clean(p.get("question"))
+                if not q:
+                    continue
+                out.append({"slide": name, "kind": "decision", "qidx": i,
+                            "label": "%s \u2014 Q%d. %s" % (name, i + 1, q),
+                            "keywords": _keywords(q),
+                            "pair_response": clean(p.get("response"))})
+    return out
+
+
+def _condense_text(text, limit=140):
+    t = clean(text).strip("-*: ").strip()
+    if not t:
+        return ""
+    for i, ch in enumerate(t):
+        if ch in ".!?":
+            nxt = t[i + 1] if i + 1 < len(t) else ""
+            if not (ch == "." and nxt.isdigit()):
+                t = t[:i + 1]
+                break
+    return _trim(t, limit)
+
+
+_FILLER_START = ("okay", "ok ", "so ", "well ", "alright", "thanks",
+                 "thank you", "good morning", "good afternoon", "good discussion",
+                 "let's start", "let us start", "let's begin", "moving on",
+                 "next slide", "next inject")
+
+
+def _is_filler(line):
+    low = clean(line).lower()
+    if len(low.split()) < 3:
+        return True
+    return low.startswith(_FILLER_START)
+
+
+def _bit_key(text):
+    return re.sub(r"[^a-z0-9 ]+", "", text.lower()).strip()
+
+
+def _add_bit(bits, text):
+    """Add a condensed sentence, skipping or merging near duplicates."""
+    c = _condense_text(text)
+    if not c:
+        return
+    key = _bit_key(c)
+    for i, bit in enumerate(bits):
+        bkey = _bit_key(bit)
+        if key == bkey or key in bkey:
+            return
+        if bkey in key:
+            bits[i] = c
+            return
+    bits.append(c)
+
+
+def capture_question_responses(slides, transcript, live_responses=None):
+    """Capture one summarized response per slide question.
+
+    Written answers (deck pairs and recorded responses) and spoken phrases that
+    match the question words are joined and condensed into a short summary.
+    Returns a list of {question, summary, captured, written, spoken}.
+    """
+    lines = normalize_transcript(transcript)
+    questions = slide_questions(slides)
+    if not questions:
+        return []
+    stems = [_line_stems(line) for line in lines]
+
+    written_items = _response_pairs(live_responses)
+    written_by_q = [[] for _ in questions]
+    for qi, q in enumerate(questions):
+        if q.get("pair_response"):
+            written_by_q[qi].append(("", q["pair_response"]))
+        slide_items = [(role, text) for title, role, text in written_items
+                       if _title_matches(title, q["slide"])]
+        if q["kind"] == "inject":
+            written_by_q[qi].extend(slide_items)
+        elif q["keywords"]:
+            need = min(2, len(q["keywords"]))
+            for role, text in slide_items:
+                if _overlap(text, q["keywords"]) >= need:
+                    written_by_q[qi].append((role, text))
+
+    # Give each spoken phrase to its best question. A phrase also supports a
+    # second question when it matches that question strongly (shared answer).
+    spoken_by_q = [[] for _ in questions]
+    for li, line in enumerate(lines):
+        if line.strip().endswith("?") or _is_filler(line):
+            continue
+        matches = []
+        for qi, q in enumerate(questions):
+            kws = q["keywords"]
+            if not kws:
+                continue
+            hits = sum(1 for kw in kws if _kw_hit(kw, stems[li]))
+            need = 2 if len(kws) >= 3 else 1
+            if hits >= need:
+                matches.append((hits, hits / len(kws), qi))
+        if not matches:
+            continue
+        matches.sort(key=lambda m: (-m[0], -m[1], m[2]))
+        best_hits, _, best_qi = matches[0]
+        spoken_by_q[best_qi].append((best_hits, li))
+        for hits, ratio, qi in matches[1:]:
+            if hits >= 3 and ratio >= 0.6:
+                spoken_by_q[qi].append((hits, li))
+
+    out = []
+    for qi, q in enumerate(questions):
+        # Written and spoken points share one list, so a spoken point that
+        # repeats or extends a written point replaces it instead of doubling.
+        bits = []
+        for role, text in written_by_q[qi][:3]:
+            _add_bit(bits, text)
+        has_written = bool(bits)
+
+        spoken = sorted(spoken_by_q[qi], key=lambda x: (-x[0], x[1]))
+        spoken = spoken[:(1 if has_written else 2)]
+        spoken.sort(key=lambda x: x[1])
+        for _, li in spoken:
+            _add_bit(bits, lines[li])
+        summary = (_trim(" ".join(bits), 320) if bits
+                   else "No response was captured for this question.")
+        out.append({"question": q["label"], "summary": summary,
+                    "captured": bool(bits), "written": has_written,
+                    "spoken": bool(spoken)})
+    return out
