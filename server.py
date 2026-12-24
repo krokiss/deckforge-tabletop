@@ -19,6 +19,7 @@ import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlsplit
 
+import analyzer
 import notetaker
 import renderer
 from scenarios import map_owner
@@ -1202,7 +1203,7 @@ def _discussion_takeaways(live_responses, max_points=6, per_role=150, max_roles=
 
 
 
-def build_afteraction(name, slides, live_responses=None, completed_date=None, injects=None):
+def build_afteraction(name, slides, live_responses=None, completed_date=None, injects=None, transcript=None):
     """Word-ready After-Action Report & Executive Summary built from the deck's
     summary slide data, formatted to the SEC-POL-033 report procedure:
     title block + control framework + policy basis line, meta table, then
@@ -1226,6 +1227,11 @@ def build_afteraction(name, slides, live_responses=None, completed_date=None, in
     When *completed_date* is provided (from the 'End Exercise' button), it is
     used as the exercise date instead of auto-filling with today's date.
 
+    When *transcript* is provided (the local speech-to-text phrases), the report
+    gets only an executive summary of the transcription, an analysis of the
+    recorded responses against it, and a readiness and capability score derived
+    from it. The full transcript and the notes stay in the separate notes file.
+
     Returns (html, None) on success or (None, error_message).
     """
     summary = next((s for s in (slides or []) if (s.get("name") or "").startswith("After Action Executive")), None)
@@ -1236,6 +1242,10 @@ def build_afteraction(name, slides, live_responses=None, completed_date=None, in
     def rows(key):
         v = data.get(key) or []
         return v if isinstance(v, list) else []
+
+    # Local analysis of the spoken phrases: executive summary, response
+    # analysis and scoring. None when the exercise has no transcript.
+    talk = analyzer.analyze(transcript, live_responses, rows("capability"))
 
     def esc(v):
         return _html.escape("" if v is None else str(v))
@@ -1342,6 +1352,13 @@ def build_afteraction(name, slides, live_responses=None, completed_date=None, in
     if resp_html:
         exec_inner += ("<h3>Exercise discussion &amp; participant responses</h3>"
                        + resp_html)
+    if talk:
+        exec_inner += ("<h3>Executive summary of the transcription</h3>"
+                       + "<p>%s</p>" % esc(talk["summary_paragraph"])
+                       + bullets(talk["summary_bullets"]))
+        if talk.get("analysis_bullets"):
+            exec_inner += ("<h3>Analysis of responses from the transcription</h3>"
+                           + bullets(talk["analysis_bullets"]))
     if not exec_inner:
         exec_inner = ("<p>Exercise findings are summarised from the exercise transcript, "
                       "decision log and hotwash recorded in this report. Complete the "
@@ -1358,8 +1375,20 @@ def build_afteraction(name, slides, live_responses=None, completed_date=None, in
                          + "<p class='aar-note'>Executive reporting content required for "
                            "material incidents (SEC-POL-033 \u00a79.7.5\u20139.7.10).</p>"))
 
+    computed = (talk or {}).get("score") or {}
     score = data.get("score") if isinstance(data.get("score"), dict) else {}
-    if any(score.get(k) for k in ("score", "rating", "risk", "priority")):
+    if computed:
+        parts.append(section(
+            "Readiness Score",
+            table(("Revised Score", "Readiness Rating", "Business Risk", "Executive Priority"),
+                  ("score", "rating", "risk", "priority"),
+                  [{"score": computed["score"], "rating": computed["rating"],
+                    "risk": computed["risk"], "priority": computed["priority"]}])
+            + bullets(computed.get("basis") or [])
+            + "<p class='aar-note'>Scoring is derived from the exercise transcription by local "
+              "word analysis; it is not a certification opinion. The full notes and transcription "
+              "are kept in the separate notes file.</p>"))
+    elif any(score.get(k) for k in ("score", "rating", "risk", "priority")):
         parts.append(section(
             "Readiness Score",
             table(("Revised Score", "Readiness Rating", "Business Risk", "Executive Priority"),
@@ -1490,10 +1519,16 @@ def build_afteraction(name, slides, live_responses=None, completed_date=None, in
         lessons_inner += "<h3>From the exercise discussion</h3>" + bullets(takeaways)
     parts.append(section("Key Lessons Learned (§8.6.8 / §7.7)", lessons_inner))
 
-    if rows("capability"):
+    cap_rows = rows("capability")
+    if cap_rows:
+        cap_note = ""
+        if talk and talk.get("capability"):
+            cap_rows = talk["capability"]
+            cap_note = ("<p class='aar-note'>Scores and assessments are derived from the "
+                        "exercise transcription by local word analysis.</p>")
         parts.append(section("Executive Capability Assessment",
                              table(("Capability Domain", "Score", "Executive Assessment"),
-                                   ("domain", "score", "assessment"), rows("capability"))))
+                                   ("domain", "score", "assessment"), cap_rows) + cap_note))
 
     # -- §10.5.10 control gaps ----------------------------------------------
     gaps_raw = data.get("control_gaps")
@@ -1735,6 +1770,15 @@ class Handler(BaseHTTPRequestHandler):
                     with open(np, encoding="utf-8") as f:
                         text = f.read()
                 self._json(200, {"running": bool(st.get("running")), "path": np, "text": text})
+            elif path == "/api/notetaker/notes/download":
+                exported = notetaker.NOTETAKER.export_notes()
+                if not exported:
+                    self._json(404, {"error": "no notes available"})
+                else:
+                    fname, text = exported
+                    self._send(200, text, "text/markdown; charset=utf-8", {
+                        "Content-Disposition": "attachment; filename*=UTF-8''%s" % fname,
+                    })
             elif path == "/api/history/export":
                 # Pull every completed run as one downloadable JSON file.
                 items = store.list_completed_exercises()
@@ -1819,7 +1863,7 @@ class Handler(BaseHTTPRequestHandler):
                 slides = []
             slug = re.sub(r"[^\w\- ]+", "", name).strip().replace(" ", "-") or "presentation"
             if fmt == "afteraction":
-                full, err = build_afteraction(name, slides, b.get("liveResponses"), b.get("completedDate"), b.get("injects"))
+                full, err = build_afteraction(name, slides, b.get("liveResponses"), b.get("completedDate"), b.get("injects"), b.get("transcript"))
                 if err:
                     self._json(400, {"error": err})
                     return
@@ -1851,6 +1895,8 @@ class Handler(BaseHTTPRequestHandler):
                 "live_responses": b.get("liveResponses", {}),
                 "injects": b.get("injects") or [],
                 "slides": b.get("slides", []),
+                "transcript": b.get("transcript") or [],
+                "notes": b.get("notes") or "",
                 "category": b.get("category", ""),
             }
             result = store.add_completed_exercise(exercise_data)

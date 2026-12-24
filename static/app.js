@@ -24,6 +24,7 @@ const state = {
   fillMode: (() => { try { return localStorage.getItem('deckforge.fillMode') === '1'; } catch { return false; } })(),
   injects: [],
   meta: null,
+  transcript: [],
 };
 
 const els = {};
@@ -1214,7 +1215,7 @@ const SPEECH_MODEL = 'whisper-tiny';   // onnx-community/whisper-tiny, runs loca
 const speech = {
   active: false, gen: 0,
   stream: null, ctx: null, src: null, node: null, mute: null, rate: 48000,
-  whisper: null, modelReady: null, queue: [], busy: false,
+  whisper: null, modelReady: null, queue: [], busy: false, pending: [],
   frames: [], preroll: [], speaking: false, noise: 0, dur: 0, sil: 0,
 };
 
@@ -1231,7 +1232,7 @@ function startSpeech() {
   }
   speech.active = true;
   speech.gen += 1;
-  speech.queue = []; speech.busy = false;
+  speech.queue = []; speech.busy = false; speech.pending = [];
   speech.frames = []; speech.preroll = [];
   speech.speaking = false; speech.noise = 0; speech.dur = 0; speech.sil = 0;
   /* Start loading the local model now; the mic opens at the same time. */
@@ -1401,10 +1402,13 @@ async function drainSpeech() {
 }
 
 function sendSpeech(text) {
-  api('/api/notetaker/capture', {
+  /* Keep the transcript for the AAR summary and scoring. */
+  state.transcript.push({ ts: new Date().toISOString(), text });
+  const post = api('/api/notetaker/capture', {
     method: 'POST',
     body: JSON.stringify({ deckId: state.deckId, event: { kind: 'speech', text } }),
   }).catch(() => {});
+  speech.pending.push(post);
 }
 
 async function openPresent() {
@@ -1426,6 +1430,7 @@ async function openPresent() {
     showToast('Select or create a deck first', true);
     return;
   }
+  state.transcript = [];
   try {
     const html = await api('/api/export', {
       method: 'POST',
@@ -1463,6 +1468,31 @@ function closePresent(reason) {
     method: 'POST',
     body: JSON.stringify({ deckId: state.deckId, reason: reason || 'closed' }),
   }).catch(() => {});
+}
+
+/* Wait until the notetaker has written the closing notes. */
+async function waitForNotetakerStop(ms = 5000) {
+  const end = Date.now() + ms;
+  while (Date.now() < end) {
+    try {
+      const st = await api('/api/notetaker/status');
+      if (!st || !st.running) return;
+    } catch { return; }
+    await new Promise((r) => setTimeout(r, 250));
+  }
+}
+
+/* Download one text file (the notes stay in their own file). */
+function downloadTextFile(filename, text, mime) {
+  const blob = new Blob([text], { type: mime || 'text/plain;charset=utf-8' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  URL.revokeObjectURL(url);
 }
 
 /* End Exercise — close presentation + download After-Action Report */
@@ -1513,8 +1543,16 @@ async function endExercise() {
       liveResponses = { roles, items };
     }
   } catch { /* cross-origin or iframe gone — continue without live data */ }
+  /* Let the last voice posts finish, then close the session and keep the notes. */
+  try { await Promise.allSettled(speech.pending.slice()); } catch { /* ignore */ }
   closePresent('completed');
-  
+  await waitForNotetakerStop();
+  let notesText = '';
+  try {
+    const notesRes = await api('/api/notetaker/notes');
+    notesText = (notesRes && notesRes.text) || '';
+  } catch { /* ignore */ }
+
   // Save the completed exercise to history (server + localStorage backup)
   const full = state.decks.find(d => d.id === state.deckId) || { name: state.name, slides: state.slides };
   const cePayload = {
@@ -1525,6 +1563,8 @@ async function endExercise() {
     liveResponses: liveResponses,
     injects: full.injects || state.injects || [],
     slides: full.slides || state.slides,
+    transcript: state.transcript.slice(),
+    notes: notesText,
     category: _ceCatKey({ category: (state.meta && state.meta.cat) || (full.meta && full.meta.cat) || '', name: full.name || state.name }),
   };
   try {
@@ -1561,6 +1601,7 @@ async function endExercise() {
         injects: full.injects || state.injects,
         meta: full.meta || state.meta,
         liveResponses,
+        transcript: state.transcript.slice(),
         completedDate: completedDate,
       }),
     });
@@ -1577,7 +1618,10 @@ async function endExercise() {
     a.click();
     a.remove();
     URL.revokeObjectURL(url);
-    showToast('Exercise ended on ' + completedDate + ' — After-Action Report downloaded');
+    if (notesText) {
+      downloadTextFile(slug(state.name) + '-notes-' + completedDate + '.md', notesText, 'text/markdown;charset=utf-8');
+    }
+    showToast('Exercise ended on ' + completedDate + ' — After-Action Report and notes downloaded');
   } catch (e) {
     showToast('Report download failed: ' + e.message, true);
   }
@@ -2038,6 +2082,8 @@ function _syncLocalToServer(localList) {
         liveResponses: ex.live_responses || ex.liveResponses || {},
         injects: ex.injects || [],
         slides: ex.slides || [],
+        transcript: ex.transcript || [],
+        notes: ex.notes || '',
         category: ex.category || '',
       }),
     }).catch(() => {});
@@ -2173,6 +2219,7 @@ function renderDashboard() {
           <th>Category</th>
           <th>Date Completed</th>
           <th>Participants</th>
+          <th>Notes</th>
           <th>AAR</th>
         </tr>
       </thead>
@@ -2188,6 +2235,10 @@ function renderDashboard() {
             <td><span class="dash-badge ${catClass}">${esc(catLabel)}</span></td>
             <td>${esc(dateStr)}</td>
             <td><span class="dash-roles" title="${esc(roles)}">${esc(roles.length > 40 ? roles.substring(0, 40) + '...' : roles)}</span></td>
+            <td>${ex.notes ? `<button class="dash-download" onclick="downloadNotesForExercise('${ex.id}')" title="Download the exercise notes as a separate file">
+              <svg viewBox="0 0 16 16" width="12" height="12"><path d="M8 2v8M4.5 7L8 10.5 11.5 7" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/><path d="M2.5 12.5h11" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
+              Notes
+            </button>` : '<span class="dash-roles">None</span>'}</td>
             <td><button class="dash-download" onclick="downloadAARForExercise('${ex.id}')">
               <svg viewBox="0 0 16 16" width="12" height="12"><path d="M8 2v8M4.5 7L8 10.5 11.5 7" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/><path d="M2.5 12.5h11" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
               Download
@@ -2223,6 +2274,7 @@ async function downloadAARForExercise(exerciseId) {
         slides: exercise.slides || [],
         format: 'afteraction',
         liveResponses: exercise.live_responses || null,
+        transcript: exercise.transcript || [],
         injects: exercise.injects || [],
         completedDate: exercise.completed_date || exercise.completedDate,
       }),
@@ -2244,6 +2296,18 @@ async function downloadAARForExercise(exerciseId) {
   } catch (e) {
     showToast('Download failed: ' + e.message, true);
   }
+}
+
+function downloadNotesForExercise(exerciseId) {
+  const exercise = completedExercises.find(e => e.id === exerciseId);
+  if (!exercise || !exercise.notes) {
+    showToast('No notes saved for this exercise', true);
+    return;
+  }
+  const date = exercise.completed_date || exercise.completedDate || 'date';
+  downloadTextFile(slug(exercise.name || 'exercise') + '-notes-' + date + '.md',
+                   exercise.notes, 'text/markdown;charset=utf-8');
+  showToast('Notes downloaded: ' + exercise.name);
 }
 
 function showDashboard() {

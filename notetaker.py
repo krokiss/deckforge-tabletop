@@ -114,6 +114,28 @@ class Notetaker:
     def status(self):
         return self._snapshot()
 
+    def export_notes(self, deck_id=None):
+        """Return (filename, markdown) for the current or last notes file."""
+        sess = self._session()
+        with self._lock:
+            path = (sess or {}).get("path") or self._state.get("path")
+        if not path:
+            return None
+        if sess and deck_id and sess.get("deck_id") and deck_id != sess.get("deck_id"):
+            return None
+        if os.path.isfile(path):
+            try:
+                with open(path, encoding="utf-8") as f:
+                    text = f.read()
+                return os.path.basename(path), text
+            except OSError:
+                return None
+        if sess:
+            text = self._render(sess, sess.get("end_reason") or "closed",
+                                final=bool(sess.get("ended_ts")))
+            return os.path.basename(path), text
+        return None
+
     # -- internals ----------------------------------------------------------
 
     def _snapshot(self):
