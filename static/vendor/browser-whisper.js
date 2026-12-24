@@ -19435,7 +19435,7 @@ async function eE(e, t, r) {
 async function cs(e) {
   return me.useFS && !en(e, ["http:", "https:", "blob:"]) ? new Ma(
     e instanceof URL ? e.protocol === "file:" ? e.pathname : e.toString() : e
-  ) : me.fetch(e, {
+  ) : me.fetch(typeof e == "string" && e.startsWith("/") ? self.location.origin + e : e, {
     headers: dm(e)
   });
 }
@@ -20307,7 +20307,7 @@ if (Ye) {
       // @ts-ignore Cannot find name 'ServiceWorkerGlobalScope'.ts(2304)
       !(typeof ServiceWorkerGlobalScope < "u" && self instanceof ServiceWorkerGlobalScope) && Ye.versions?.web && !Ye.wasm.wasmPaths
     ) {
-      const t = \`https://cdn.jsdelivr.net/npm/onnxruntime-web@\${Ye.versions.web}/dist/\`;
+      const t = self.location.origin + "/vendor/onnx/";
       let r = ".asyncify";
       pe.IS_SAFARI_BELOW_26 && !pe.IS_WEBGPU_AVAILABLE && (r = ""), Ye.wasm.wasmPaths = {
         mjs: \`\${t}ort-wasm-simd-threaded\${r}.mjs\`,
@@ -37174,7 +37174,7 @@ function Pv(e) {
   };
 }
 function N_(e) {
-  return e instanceof Request ? e : new Request(e);
+  return e instanceof Request ? e : new Request(typeof e == "string" && e.startsWith("/") ? self.location.origin + e : e);
 }
 async function kz(e, t) {
   return "caches" in globalThis ? await (await caches.open(e)).match(t) ?? void 0 : void 0;
@@ -37292,7 +37292,7 @@ function Sz(e, t) {
 }
 let z_ = !1;
 function Pz() {
-  z_ || (z_ = !0, me.useBrowserCache = !1, me.useCustomCache = !0, me.customCache = Pv({ legacyCacheName: me.cacheKey ?? "transformers-cache" }), me.allowLocalModels = !1);
+  z_ || (z_ = !0, me.useBrowserCache = !1, me.useCustomCache = !0, me.customCache = Pv({ legacyCacheName: me.cacheKey ?? "transformers-cache" }), me.allowRemoteModels = !1, me.allowLocalModels = !0, me.localModelPath = "/vendor/models/");
 }
 function Fz() {
   let e = null, t = null;

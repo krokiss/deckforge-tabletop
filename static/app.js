@@ -1207,8 +1207,8 @@ function slug(s) {
    is recorded, cut into phrases and transcribed inside this browser tab.
    No speech service is called, so the audio never leaves the computer.
    Only the final text goes to the local notetaker and the notes file.
-   The model file is downloaded once (about 120 MB) and cached by the
-   browser; later runs load it from that cache.
+   The model files come from this server (about 120 MB) and are cached by
+   the browser on the first run; later runs load them from that cache.
    ============================================================ */
 const SPEECH_MODEL = 'whisper-tiny';   // onnx-community/whisper-tiny, runs locally
 const speech = {
@@ -1288,12 +1288,12 @@ function stopSpeech() {
   speech.modelReady = null;
 }
 
-/* Load the local Whisper worker. The browser caches the model files in
-   OPFS after the first download, so later loads need no network. */
+/* Load the local Whisper worker. The model files come from this server
+   and are cached in OPFS by the browser, so later runs need no download. */
 function loadSpeechModel() {
   if (speech.modelReady) return speech.modelReady;
   const gen = speech.gen;
-  showToast('Loading the local speech model. The first time takes a minute.');
+  showToast('Loading the local speech model. The first time can take a minute.');
   speech.modelReady = import('/vendor/browser-whisper.js')
     .then((mod) => {
       const w = new mod.BrowserWhisper({ model: SPEECH_MODEL, language: 'en' });
