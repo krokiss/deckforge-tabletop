@@ -1213,7 +1213,7 @@ function slug(s) {
    ============================================================ */
 const SPEECH_MODEL = 'whisper-tiny';   // onnx-community/whisper-tiny, runs locally
 const speech = {
-  active: false, gen: 0,
+  active: false, capturing: false, gen: 0,
   stream: null, ctx: null, src: null, node: null, mute: null, rate: 48000,
   whisper: null, modelReady: null, queue: [], busy: false, pending: [],
   frames: [], preroll: [], speaking: false, noise: 0, dur: 0, sil: 0,
@@ -1231,6 +1231,7 @@ function startSpeech() {
     return;
   }
   speech.active = true;
+  speech.capturing = true;
   speech.gen += 1;
   speech.queue = []; speech.busy = false; speech.pending = [];
   speech.frames = []; speech.preroll = [];
@@ -1254,7 +1255,7 @@ function startSpeech() {
     const node = ctx.createScriptProcessor(4096, 1, 1);
     speech.node = node;
     node.onaudioprocess = (ev) => {
-      if (speech.active) speechFrame(ev.inputBuffer.getChannelData(0));
+      if (speech.active && speech.capturing) speechFrame(ev.inputBuffer.getChannelData(0));
     };
     const mute = ctx.createGain();
     mute.gain.value = 0;            /* keep the mic silent on the speakers */
@@ -1274,6 +1275,7 @@ function startSpeech() {
 
 function stopSpeech() {
   speech.active = false;
+  speech.capturing = false;
   speech.gen += 1;
   speech.queue = [];
   speech.frames = []; speech.preroll = [];
@@ -1287,6 +1289,28 @@ function stopSpeech() {
   if (speech.whisper) { try { speech.whisper.dispose(); } catch { /* ignore */ } }
   speech.whisper = null;
   speech.modelReady = null;
+}
+
+/* End of the exercise: stop taking new sound, then wait until every phrase
+   already captured is transcribed and sent to the notetaker. That keeps the
+   last words spoken before End Exercise. Returns after ms at the latest. */
+async function finishSpeech(ms = 120000) {
+  if (!speech.active) return;
+  speech.capturing = false;
+  if (speech.speaking) flushSpeech();      /* keep the phrase in progress */
+  speech.frames = []; speech.preroll = []; speech.speaking = false; speech.sil = 0; speech.dur = 0;
+  if (speech.node) { try { speech.node.onaudioprocess = null; speech.node.disconnect(); } catch { /* ignore */ } }
+  if (speech.src) { try { speech.src.disconnect(); } catch { /* ignore */ } }
+  if (speech.mute) { try { speech.mute.disconnect(); } catch { /* ignore */ } }
+  if (speech.stream) { try { speech.stream.getTracks().forEach((t) => t.stop()); } catch { /* ignore */ } }
+  if (speech.ctx) { try { speech.ctx.close(); } catch { /* ignore */ } }
+  speech.node = speech.src = speech.mute = speech.ctx = speech.stream = null;
+  const end = Date.now() + ms;
+  while (speech.active && Date.now() < end) {
+    if (!speech.queue.length && !speech.busy) break;
+    await new Promise((r) => setTimeout(r, 150));
+  }
+  try { await Promise.allSettled(speech.pending.slice()); } catch { /* ignore */ }
 }
 
 /* Load the local Whisper worker. The model files come from this server
@@ -1543,8 +1567,8 @@ async function endExercise() {
       liveResponses = { roles, items };
     }
   } catch { /* cross-origin or iframe gone — continue without live data */ }
-  /* Let the last voice posts finish, then close the session and keep the notes. */
-  try { await Promise.allSettled(speech.pending.slice()); } catch { /* ignore */ }
+  /* Finish the speech queue (last words included), then close the session and keep the notes. */
+  await finishSpeech();
   closePresent('completed');
   await waitForNotetakerStop();
   let notesText = '';
