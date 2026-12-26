@@ -203,6 +203,7 @@ class Notetaker:
             "last_event": now,
             "roles": [],
             "participants": [],
+            "participant_roles": [],
             "entries": [],
             "injects": [n for n in slides if n.startswith("Inject #")],
             "decisions": [n for n in slides if n.startswith("Decision ")],
@@ -226,11 +227,25 @@ class Notetaker:
         if kind == "roles":
             roles = [str(r) for r in (ev.get("roles") or []) if str(r).strip()]
             people = [str(p) for p in (ev.get("participants") or []) if str(p).strip()]
-            if roles or people:
+            proster = []
+            for item in (ev.get("participant_roles") or []):
+                if not isinstance(item, dict):
+                    continue
+                role = _clean(item.get("role"))
+                if not role:
+                    continue
+                names = item.get("names") or []
+                if isinstance(names, str):
+                    names = re.split(r"[,;]+", names)
+                cleaned = [_clean(n) for n in names if _clean(n)]
+                proster.append({"role": role, "names": cleaned})
+            if roles or people or proster:
                 sess["roles"] = roles
                 sess["participants"] = people
+                sess["participant_roles"] = proster
                 sess["entries"].append({"ts": ts, "kind": "roles", "roles": roles,
-                                        "participants": people, "slide": slide})
+                                        "participants": people,
+                                        "participant_roles": proster, "slide": slide})
         elif kind == "inject":
             resp = ev.get("responses") or {}
             if isinstance(resp, dict):
@@ -302,12 +317,19 @@ class Notetaker:
         out.append("- **Written by:** DeckForge background notetaker (local only)")
         out.append("")
 
-        if sess["roles"] or sess.get("participants"):
+        if sess["roles"] or sess.get("participants") or sess.get("participant_roles"):
             out += ["## Participants", ""]
-            if sess["roles"]:
-                out.append("- " + ", ".join(sess["roles"]))
-            if sess.get("participants"):
-                out.append("- Names: " + ", ".join(sess["participants"]))
+            proster = sess.get("participant_roles") or []
+            if proster:
+                for r in proster:
+                    names = r.get("names") or []
+                    out.append("- %s%s" % (r.get("role") or "",
+                                           (": " + ", ".join(names)) if names else ""))
+            else:
+                if sess["roles"]:
+                    out.append("- " + ", ".join(sess["roles"]))
+                if sess.get("participants"):
+                    out.append("- Names: " + ", ".join(sess["participants"]))
             out.append("")
 
         out += ["## Notes", ""]
@@ -321,10 +343,17 @@ class Notetaker:
             if e["kind"] == "roles":
                 out.append("### %s - Roles selected" % stamp)
                 out.append("")
-                if e["roles"]:
-                    out.append("- " + ", ".join(e["roles"]))
-                if e.get("participants"):
-                    out.append("- Participants: " + ", ".join(e["participants"]))
+                proster = e.get("participant_roles") or []
+                if proster:
+                    for r in proster:
+                        names = r.get("names") or []
+                        out.append("- %s%s" % (r.get("role") or "",
+                                               (": " + ", ".join(names)) if names else ""))
+                else:
+                    if e["roles"]:
+                        out.append("- " + ", ".join(e["roles"]))
+                    if e.get("participants"):
+                        out.append("- Participants: " + ", ".join(e["participants"]))
                 out.append("")
             elif e["kind"] == "inject":
                 out.append("### %s - %s" % (stamp, e["slide"] or "Inject"))

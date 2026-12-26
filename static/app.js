@@ -1558,6 +1558,7 @@ async function endExercise() {
       /* Also read role-checkbox selections and participant names from the Roles slide */
       let roles = '';
       let participants = '';
+      let participantRoles = [];
       slides.forEach(s => {
         const pick = s.querySelector('.role-pick');
         if (pick) {
@@ -1565,10 +1566,14 @@ async function endExercise() {
           if (saved) {
             roles = saved.dataset.roles || (saved.textContent || '').split('\n')[0];
             participants = saved.dataset.participants || '';
+            try {
+              const parsed = JSON.parse(saved.dataset.roster || '[]');
+              participantRoles = Array.isArray(parsed) ? parsed : [];
+            } catch { participantRoles = []; }
           }
         }
       });
-      liveResponses = { roles, items, participants };
+      liveResponses = { roles, items, participants, participant_roles: participantRoles };
     }
   } catch { /* cross-origin or iframe gone — continue without live data */ }
   /* Finish the speech queue (last words included), then close the session and keep the notes. */
