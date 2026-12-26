@@ -368,7 +368,14 @@ INJECT_CSS = (
     '.role-confirm{margin-top:12px;background:#6c7bff;color:#fff;border:0;border-radius:8px;padding:10px 20px;'
     'font:600 14px Segoe UI,Arial,sans-serif;cursor:pointer}'
     '.role-confirm:hover{background:#5a68f0}'
-    '.role-pick .inj-saved{white-space:normal}'
+    '.role-people-wrap{margin:0 0 12px}'
+    '.role-people-label{display:block;font:600 14px Segoe UI,Arial,sans-serif;color:#e6e9f2;margin:0 0 6px}'
+    '.role-people-label span{font-weight:400;color:#8b93b8}'
+    '.role-people{width:100%;box-sizing:border-box;background:#0d1220;color:#e6e9f2;'
+    'border:1px solid rgba(255,255,255,.16);border-radius:8px;padding:10px 14px;'
+    'font:15px Segoe UI,Arial,sans-serif}'
+    '.role-people:focus{outline:none;border-color:#6c7bff;box-shadow:0 0 0 3px rgba(108,123,255,.18)}'
+    '.role-pick .inj-saved{white-space:pre-wrap}'
     # Roles slide: compact layout so the full roster + picker fit the 720p canvas
     '.slide.roles .inner h2{margin:0 0 10px;padding-bottom:6px}'
     '.slide.roles .inner table{font-size:15px;margin:10px 0}'
@@ -377,6 +384,9 @@ INJECT_CSS = (
     '.slide.roles .role-opts{gap:6px;margin:8px 0 10px}'
     '.slide.roles .role-opt{padding:6px 10px;font-size:13.5px;gap:7px}'
     '.slide.roles .role-opt .ro-owner{display:inline;font-size:11px;margin-left:6px}'
+    '.slide.roles .role-people-wrap{margin:0 0 8px}'
+    '.slide.roles .role-people-label{font-size:13px;margin-bottom:4px}'
+    '.slide.roles .role-people{padding:7px 10px;font-size:13px}'
     '.slide.roles .role-confirm{margin-top:8px;padding:8px 16px;font-size:13px}'
     # After Action slide: taller canvas + compact type so the full report fits.
     # overflow-y:auto is a safety net — content never clips, it scrolls.
@@ -534,6 +544,11 @@ def role_picker_html(roles):
         '<div class="role-pick">'
         '<div class="inj-note">Select the roles participating in this exercise, then confirm.</div>'
         '<div class="role-opts">' + opts + '</div>'
+        '<div class="role-people-wrap">'
+        '<label class="role-people-label">Participant names <span>(optional, separate with commas)</span></label>'
+        '<input class="role-people" type="text" autocomplete="off" '
+        'placeholder="e.g. Ana Diaz, Sam Lee" aria-label="Participant names">'
+        '</div>'
         '<button class="role-confirm">Confirm participating roles \u2192</button>'
         '<div class="inj-saved" hidden></div>'
         '</div>'
@@ -546,6 +561,7 @@ INJECT_JS = r"""
   var responses = {};          // slideIdx -> role -> response (for injects)
   var decResponses = {};       // slideIdx -> { questionIdx -> role -> response }
   var participatingRoles = []; // set when Roles slide is confirmed
+  var participantNames = [];   // participant names typed on the Roles slide
   var roleColors = ['#6c7bff','#a06bff','#f59e0b','#10b981','#ef4444','#38bdf8','#f472b6','#84cc16'];
   var slides = Array.prototype.slice.call(document.querySelectorAll('.slide'));
   var injectIdx = [];
@@ -592,6 +608,37 @@ INJECT_JS = r"""
   }
 
   function colorFor(i) { return roleColors[i % roleColors.length]; }
+
+  /* Put the confirmed names on the After Action slide's Participants line. */
+  function updateSlideParticipants() {
+    var text = participantNames.length ? participantNames.join(', ')
+      : (participatingRoles.length ? participatingRoles.join(', ') : '');
+    if (!text) return;
+    slides.forEach(function (s) {
+      var strongs = s.querySelectorAll('.inner strong');
+      Array.prototype.forEach.call(strongs, function (el) {
+        if ((el.textContent || '').trim().toLowerCase() !== 'participants:') return;
+        var p = el.parentElement;
+        if (!p) return;
+        while (el.nextSibling) p.removeChild(el.nextSibling);
+        p.appendChild(document.createTextNode(' ' + text));
+      });
+    });
+  }
+
+  /* Participant names typed by the facilitator: split on commas or semicolons. */
+  function parseNames(raw) {
+    var seen = {};
+    return String(raw || '').split(/[,;\n]+/).map(function (s) {
+      return s.replace(/\s+/g, ' ').trim();
+    }).filter(function (s) {
+      if (!s) return false;
+      var k = s.toLowerCase();
+      if (seen[k]) return false;
+      seen[k] = 1;
+      return true;
+    });
+  }
 
   /* ── Build per-role textareas inside a container ──────────────────────── */
   function buildRoleSections(container, roles, slideIdx, prefix) {
@@ -727,13 +774,21 @@ INJECT_JS = r"""
     var opts = pick.querySelector('.role-opts');
     var conf = pick.querySelector('.role-confirm');
     var saved2 = pick.querySelector('.inj-saved');
+    var peopleWrap = pick.querySelector('.role-people-wrap');
     if (responses[idx] != null) {
       if (opts) opts.style.display = 'none';
       if (conf) conf.style.display = 'none';
-      if (saved2) { saved2.hidden = false; saved2.textContent = responses[idx]; }
+      if (peopleWrap) peopleWrap.style.display = 'none';
+      if (saved2) {
+        saved2.hidden = false;
+        var parts = [String(responses[idx])];
+        if (saved2.dataset.participants) parts.push('Participants: ' + saved2.dataset.participants);
+        saved2.textContent = parts.join('\n');
+      }
     } else {
       if (opts) opts.style.display = '';
       if (conf) conf.style.display = '';
+      if (peopleWrap) peopleWrap.style.display = '';
       if (saved2) saved2.hidden = true;
     }
   }
@@ -753,6 +808,8 @@ INJECT_JS = r"""
       var s = slides[+k];
       var title = s ? (s.getAttribute('data-name') || ('Inject ' + (+k + 1))) : ('Inject ' + (+k + 1));
       var rMap = responses[k];
+      if (rMap == null) return;       // cleared until the grid is rebuilt
+      var rolePickSlide = s && s.querySelector('.role-pick');
       html += '<div class="inj-log-item"><b>' + esc(title) + '</b>';
       if (typeof rMap === 'object') {
         Object.keys(rMap).forEach(function (role) {
@@ -761,6 +818,9 @@ INJECT_JS = r"""
       } else {
         html += '<span class="r">' + esc(String(rMap)) + '</span>';
       }
+      if (rolePickSlide && participantNames.length) {
+        html += '<span class="r"><b>Participants:</b> ' + esc(participantNames.join(', ')) + '</span>';
+      }
       html += '</div>';
     });
     // Decision responses (per-role)
@@ -768,6 +828,7 @@ INJECT_JS = r"""
       var s = slides[+k];
       var title = s ? (s.getAttribute('data-name') || ('Decision ' + (+k + 1))) : ('Decision ' + (+k + 1));
       var ans = decResponses[k];
+      if (ans == null) return;        // cleared until the grid is rebuilt
       html += '<div class="inj-log-item"><b>' + esc(title) + '</b>';
       // Check if per-role: { qidx: { role: response } }
       var firstVal = ans[Object.keys(ans)[0]];
@@ -826,9 +887,17 @@ INJECT_JS = r"""
       var idx = slides.indexOf(slide);
       var picked = Array.prototype.slice.call(slide.querySelectorAll('.role-opt input:checked'))
         .map(function (i) { return i.value; });
+      var namesInput = slide.querySelector('.role-people');
+      var names = parseNames(namesInput ? namesInput.value : '');
       participatingRoles = picked;
+      participantNames = names;
       responses[idx] = picked.length ? ('Participating roles: ' + picked.join(', ')) : 'No roles selected.';
-      noteCapture('roles', idx, { roles: picked });
+      var savedRole = slide.querySelector('.inj-saved');
+      if (savedRole) {
+        savedRole.dataset.roles = responses[idx];
+        savedRole.dataset.participants = names.join(', ');
+      }
+      noteCapture('roles', idx, { roles: picked, participants: names });
       // Rebuild ALL inject grids with the confirmed roles
       slides.forEach(function (s, si) {
         var injW = s.querySelector('.inj-widget[data-role-inject]');
@@ -847,6 +916,7 @@ INJECT_JS = r"""
           renderDecisionSlide(s, si);
         }
       });
+      updateSlideParticipants();
       renderSlide(idx);
       return;
     }
@@ -1162,6 +1232,23 @@ def _participants_line(live_responses, listed_roles=None):
     return roles_text
 
 
+def _participant_names(live_responses):
+    """Names typed on the Roles slide, as a clean list."""
+    if not (live_responses and isinstance(live_responses, dict)):
+        return []
+    raw = live_responses.get("participants")
+    if isinstance(raw, (list, tuple)):
+        parts = [str(x) for x in raw]
+    else:
+        parts = re.split(r"[,;\n]+", str(raw or ""))
+    out = []
+    for p in parts:
+        p = re.sub(r"\s+", " ", p).strip()
+        if p and p not in out:
+            out.append(p)
+    return out
+
+
 def _discussion_prose_html(live_responses, listed_roles=None):
     """Prose condensation of the recorded discussion for the executive summary."""
     points = _discussion_points(live_responses)
@@ -1303,6 +1390,7 @@ def build_afteraction(name, slides, live_responses=None, completed_date=None, in
         participants = ", ".join(_selected or listed_roles)
     else:
         participants = str(data.get("participants") or "").strip()
+    people = _participant_names(live_responses)
 
     meta = dict(data.get("meta")) if isinstance(data.get("meta"), dict) else {}
     exercise = data.get("exercise") if isinstance(data.get("exercise"), dict) else {}
@@ -1333,8 +1421,11 @@ def build_afteraction(name, slides, live_responses=None, completed_date=None, in
         if listed_roles:
             # audience must also be roles from the Roles slide (selected if recorded)
             meta["prepared_for"] = participants
+        if people:
+            meta["participants"] = ", ".join(people)
         meta_rows = ""
-        for k, label in (("prepared_for", "Prepared for"), ("prepared_date", "Prepared date"),
+        for k, label in (("prepared_for", "Prepared for"), ("participants", "Participants"),
+                         ("prepared_date", "Prepared date"),
                          ("source_document", "Source document"), ("status", "Status")):
             if meta.get(k):
                 meta_rows += "<tr><td class='k'>%s</td><td>%s</td></tr>" % (esc(label), esc(meta[k]))
@@ -1344,6 +1435,8 @@ def build_afteraction(name, slides, live_responses=None, completed_date=None, in
     story = str(data.get("story") or "").strip()
     callout = str(data.get("executive_assessment") or "").strip()
     exec_inner = ""
+    if people:
+        exec_inner += "<p><b>Participants:</b> %s</p>" % esc(", ".join(people))
     if story:
         exec_inner += "<p>%s</p>" % esc(story)
     if callout:
@@ -1480,8 +1573,10 @@ def build_afteraction(name, slides, live_responses=None, completed_date=None, in
 
     # -- §10.5.9 participant roles & decision-making validation -------------
     rv = ""
+    if people:
+        rv += "<p><b>Participants:</b> %s</p>" % esc(", ".join(people))
     if participants:
-        rv += "<p><b>Participants:</b> %s</p>" % esc(participants)
+        rv += "<p><b>Participating roles:</b> %s</p>" % esc(participants)
     if role_rows:
         rv += table(("Role", "Owner", "Key concerns"), ("role", "owner", "concern"), role_rows)
     rv_v = data.get("roles_validation")

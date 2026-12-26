@@ -1555,16 +1555,20 @@ async function endExercise() {
           }
         });
       }
-      /* Also read role-checkbox selections from the Roles slide */
+      /* Also read role-checkbox selections and participant names from the Roles slide */
       let roles = '';
+      let participants = '';
       slides.forEach(s => {
         const pick = s.querySelector('.role-pick');
         if (pick) {
           const saved = pick.querySelector('.inj-saved');
-          if (saved) roles = saved.textContent || '';
+          if (saved) {
+            roles = saved.dataset.roles || (saved.textContent || '').split('\n')[0];
+            participants = saved.dataset.participants || '';
+          }
         }
       });
-      liveResponses = { roles, items };
+      liveResponses = { roles, items, participants };
     }
   } catch { /* cross-origin or iframe gone — continue without live data */ }
   /* Finish the speech queue (last words included), then close the session and keep the notes. */
@@ -2249,7 +2253,8 @@ function renderDashboard() {
       </thead>
       <tbody>
         ${completedExercises.map(ex => {
-          const roles = (ex.live_responses && ex.live_responses.roles) || 'Not recorded';
+          const liveResp = ex.live_responses || {};
+          const roles = liveResp.participants || liveResp.roles || 'Not recorded';
           const dateStr = ex.completed_date || ex.completedDate || 'Unknown';
           const ceCat = _ceCatKey(ex);
           const catClass = ceCat === 'IT' ? 'it' : (ceCat === 'BO' ? 'bo' : (ceCat === 'BCP' ? 'bcp' : ''));

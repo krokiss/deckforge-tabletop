@@ -202,6 +202,7 @@ class Notetaker:
             "started_ts": now,
             "last_event": now,
             "roles": [],
+            "participants": [],
             "entries": [],
             "injects": [n for n in slides if n.startswith("Inject #")],
             "decisions": [n for n in slides if n.startswith("Decision ")],
@@ -224,10 +225,12 @@ class Notetaker:
         ts = time.time()
         if kind == "roles":
             roles = [str(r) for r in (ev.get("roles") or []) if str(r).strip()]
-            if roles:
+            people = [str(p) for p in (ev.get("participants") or []) if str(p).strip()]
+            if roles or people:
                 sess["roles"] = roles
+                sess["participants"] = people
                 sess["entries"].append({"ts": ts, "kind": "roles", "roles": roles,
-                                        "slide": slide})
+                                        "participants": people, "slide": slide})
         elif kind == "inject":
             resp = ev.get("responses") or {}
             if isinstance(resp, dict):
@@ -299,8 +302,13 @@ class Notetaker:
         out.append("- **Written by:** DeckForge background notetaker (local only)")
         out.append("")
 
-        if sess["roles"]:
-            out += ["## Participants", "", "- " + ", ".join(sess["roles"]), ""]
+        if sess["roles"] or sess.get("participants"):
+            out += ["## Participants", ""]
+            if sess["roles"]:
+                out.append("- " + ", ".join(sess["roles"]))
+            if sess.get("participants"):
+                out.append("- Names: " + ", ".join(sess["participants"]))
+            out.append("")
 
         out += ["## Notes", ""]
         if not written:
@@ -313,7 +321,10 @@ class Notetaker:
             if e["kind"] == "roles":
                 out.append("### %s - Roles selected" % stamp)
                 out.append("")
-                out.append("- " + ", ".join(e["roles"]))
+                if e["roles"]:
+                    out.append("- " + ", ".join(e["roles"]))
+                if e.get("participants"):
+                    out.append("- Participants: " + ", ".join(e["participants"]))
                 out.append("")
             elif e["kind"] == "inject":
                 out.append("### %s - %s" % (stamp, e["slide"] or "Inject"))
