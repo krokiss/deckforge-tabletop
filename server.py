@@ -166,7 +166,7 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: #0b0e15; }
 .slide .inner {
   position: absolute; inset: 0; padding: 64px 84px; box-sizing: border-box;
   font-family: Georgia, 'Times New Roman', serif; color: #dfe4f0; line-height: 1.5;
-  overflow: hidden;
+  overflow-x: hidden; overflow-y: auto;
   background:
     radial-gradient(900px 480px at 50% -18%, rgba(108,123,255,.14), transparent 60%),
     #0f1322;
@@ -347,6 +347,13 @@ def _render_slide_html(s):
 # exported .html works without the app.                                      #
 # --------------------------------------------------------------------------- #
 INJECT_CSS = (
+    # Interactive slides can run taller than the 720p canvas (many roles, long
+    # responses). Their inner box scrolls, with room above the fixed controls.
+    '.slide.inj-slide .inner,.slide.roles .inner,.slide.log-slide .inner{padding-bottom:110px}'
+    '.slide.inj-slide .inner,.slide.roles .inner{overflow-y:auto}'
+    # Inject slides use the centred section layout. When the role form makes
+    # them taller than the canvas, start at the top so nothing is cut off above.
+    '.slide.inj-slide .inner{justify-content:flex-start}'
     '.inj-widget{margin-top:22px;border-top:1px solid rgba(108,123,255,.4);padding-top:16px}'
     '.inj-widget .inj-ta{width:100%;box-sizing:border-box;background:#0d1220;color:#e6e9f2;'
     'border:1px solid rgba(255,255,255,.16);border-radius:8px;padding:12px 16px;'
@@ -1066,6 +1073,10 @@ def build_presentation(name, slides, injects=None, meta=None):
             slide_html += CLOSING_WIDGET_HTML
             has_closing = True
         extra = ' roles' if sname_raw == 'Roles' else ''
+        if sname_raw.startswith("Inject #"):
+            extra += ' inj-slide'
+        if sname_raw == "Hotwash" or sname_raw.startswith("After Action Executive"):
+            extra += ' log-slide'
         if sname_raw == "Post-Exercise Discussion & Next Steps":
             extra += ' closing-slide'
         if sname_raw == "Thank You":
