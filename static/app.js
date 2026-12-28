@@ -2274,6 +2274,7 @@ function renderDashboard() {
       <thead>
         <tr>
           <th>Exercise</th>
+          <th>Delete</th>
           <th>Category</th>
           <th>Date Completed</th>
           <th>Participants</th>
@@ -2291,6 +2292,10 @@ function renderDashboard() {
           const catLabel = ceCat === 'IT' ? 'IT' : (ceCat === 'BO' ? 'BO' : (ceCat === 'BCP' ? 'BCP' : (ex.category || 'N/A')));
           return `<tr>
             <td><strong>${esc(ex.name || 'Untitled')}</strong></td>
+            <td><button class="dash-delete" onclick="deleteExercise('${ex.id}')" title="Remove this run from history">
+              <svg viewBox="0 0 16 16" width="12" height="12"><path d="M3 4.5h10M6.5 4.5V3h3v1.5M4.5 4.5l.6 8h5.8l.6-8M4 4.5l.6 8h6.8l.6-8" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg>
+              Delete
+            </button></td>
             <td><span class="dash-badge ${catClass}">${esc(catLabel)}</span></td>
             <td>${esc(dateStr)}</td>
             <td><span class="dash-roles" title="${esc(roles)}">${esc(roles.length > 40 ? roles.substring(0, 40) + '...' : roles)}</span></td>
@@ -2316,6 +2321,27 @@ function downloadHistoryBundle() {
   document.body.appendChild(a);
   a.click();
   a.remove();
+}
+
+async function deleteExercise(exerciseId) {
+  const exercise = completedExercises.find(e => e.id === exerciseId);
+  if (!exercise) return;
+  const label = exercise.name || 'this exercise';
+  if (!confirm('Delete "' + label + '" from history?\n\nThe saved run and its responses are removed. This cannot be undone.')) return;
+  /* Clear the browser-storage copy first, so it can never sync back to the server. */
+  _saveLocalCE(_loadLocalCE().filter(e => e.id !== exerciseId));
+  let serverFailed = false;
+  try {
+    await api('/api/completed-exercises/' + encodeURIComponent(exerciseId), { method: 'DELETE' });
+  } catch (e) {
+    /* "not found" means the server copy is already gone — still a successful delete.
+       Any other failure is reported, but the browser copy stays removed. */
+    if (!/not found/i.test(e.message || '')) serverFailed = true;
+  }
+  completedExercises = completedExercises.filter(e => e.id !== exerciseId);
+  renderDashboard();
+  if (serverFailed) showToast('Removed from browser storage, but the server could not delete it', true);
+  else showToast('Deleted "' + label + '" from history');
 }
 
 async function downloadAARForExercise(exerciseId) {

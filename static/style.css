@@ -796,5 +796,12 @@ textarea.field-input { min-height: 74px; resize: vertical; font-family: var(--mo
   transition: background .15s;
 }
 .dash-download:hover { background: var(--accent-soft); }
+.dash-delete {
+  display: inline-flex; align-items: center; gap: 5px; color: #f87171;
+  text-decoration: none; font-weight: 600; font-size: 12.5px; cursor: pointer;
+  background: none; border: none; padding: 4px 8px; border-radius: 6px;
+  transition: background .15s;
+}
+.dash-delete:hover { background: rgba(248, 113, 113, .12); }
 .dash-roles { color: var(--text-2); font-size: 12px; max-width: 200px; overflow: hidden;
   text-overflow: ellipsis; white-space: nowrap; }
