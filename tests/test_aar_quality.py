@@ -1,0 +1,140 @@
+"""Offline checks for AAR quality.
+
+Run with:  python -m pytest tests/test_aar_quality.py -q
+       or: python tests/test_aar_quality.py
+
+These checks read the local exercise history (gitignored), so they run only
+where that data exists.
+"""
+
+import glob
+import json
+import os
+import sys
+import unittest
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+if ROOT not in sys.path:
+    sys.path.insert(0, ROOT)
+
+import analyzer
+import scenarios
+import server
+
+HISTORY_DIR = os.path.join(ROOT, "data", "history")
+
+
+def load_history(name_contains):
+    for path in sorted(glob.glob(os.path.join(HISTORY_DIR, "*.json"))):
+        with open(path, encoding="utf-8") as fh:
+            d = json.load(fh)
+        if name_contains.lower() in str(d.get("name", "")).lower():
+            return d, path
+    return None, None
+
+
+def curated_for(d):
+    title = ""
+    for sl in (d.get("slides") or []):
+        if str(sl.get("name", "")).strip() == "Title":
+            title = str(((sl.get("data") or {}).get("scenario") or {}).get("title") or "").strip()
+            break
+    if not title:
+        title = str(d.get("name", "")).replace("Table Top Exercise \u00b7 ", "").strip()
+    return scenarios.curated_for_scenario(title)
+
+
+class BCP2Quality(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.d, cls.path = load_history("extreme weather")
+        if cls.d is None:
+            raise unittest.SkipTest("BCP 2 history not available")
+
+    def test_aar_generates(self):
+        full, err = server.build_afteraction(
+            self.d["name"], self.d["slides"], self.d.get("live_responses"),
+            self.d.get("completed_date"), self.d.get("injects"), self.d.get("transcript"))
+        self.assertIsNone(err)
+        self.assertTrue(full)
+
+    def test_readiness_and_capability(self):
+        aa = [s for s in self.d["slides"]
+              if str(s.get("name", "")).startswith("After Action Executive")][0]
+        cap_rows = aa["data"].get("capability") or []
+        talk = analyzer.analyze(
+            self.d["transcript"], self.d.get("live_responses"), cap_rows,
+            curated=curated_for(self.d))
+        self.assertIsNotNone(talk)
+        score = talk["score"]
+        self.assertIn(score["rating"], ("Partially ready", "Ready", "Highly ready"))
+        self.assertGreaterEqual(talk["capability"][0]["score"].split("/")[0].strip(), "3")
+        # five capability domains
+        self.assertEqual(len(talk["capability"]), 5)
+
+    def test_written_response_linking(self):
+        talk = analyzer.analyze(
+            self.d["transcript"], self.d.get("live_responses"), None,
+            curated=curated_for(self.d))
+        r = talk["responses"]
+        self.assertEqual(r["total"], 2)
+        self.assertEqual(r["supported"], 2)
+        self.assertEqual(r["missing"], 0)
+        self.assertEqual(r["missing_titles"], [])
+
+    def test_clean_question_summaries(self):
+        q = analyzer.capture_question_responses(
+            self.d["slides"], self.d["transcript"], self.d.get("live_responses"),
+            curated=curated_for(self.d))
+        self.assertEqual(len(q), 11)
+        for row in q:
+            self.assertTrue(row["captured"])
+            self.assertNotIn("No response recorded.", row["summary"])
+            # no placeholder joined with transcript phrase
+            self.assertFalse("No response recorded." in row["summary"]
+                            and ("Spoken:" in row["summary"] or "Summary:" in row["summary"]))
+        # every summary has a clean fact or written content
+        for row in q:
+            self.assertTrue(row["summary"].strip())
+
+    def test_derived_capa(self):
+        aa = [s for s in self.d["slides"]
+              if str(s.get("name", "")).startswith("After Action Executive")][0]
+        cap_rows = aa["data"].get("capability") or []
+        talk = analyzer.analyze(
+            self.d["transcript"], self.d.get("live_responses"), cap_rows,
+            curated=curated_for(self.d))
+        capa = talk["capa"]
+        self.assertEqual(len(capa), 7)
+        for row in capa:
+            self.assertIn("due", row)
+            self.assertIn("target", row)
+            self.assertTrue(str(row.get("due", "")).strip())
+        # deadlines are stamped in server.build_afteraction from the exercise date
+        full, err = server.build_afteraction(
+            self.d["name"], self.d["slides"], self.d.get("live_responses"),
+            self.d.get("completed_date"), self.d.get("injects"), self.d.get("transcript"))
+        self.assertIsNone(err)
+        self.assertIn("2027-01-27", full)
+        self.assertIn("2027-02-26", full)
+        self.assertIn("2027-03-28", full)
+
+
+class NoTranscriptRuns(unittest.TestCase):
+    def test_all_generate_aar(self):
+        paths = sorted(glob.glob(os.path.join(HISTORY_DIR, "*.json")))
+        self.assertTrue(paths, "no history files")
+        for path in paths:
+            with open(path, encoding="utf-8") as fh:
+                d = json.load(fh)
+            full, err = server.build_afteraction(
+                d["name"], d["slides"], d.get("live_responses"),
+                d.get("completed_date"), d.get("injects"), d.get("transcript"))
+            with self.subTest(path=os.path.basename(path)):
+                self.assertIsNone(err, msg=str(err))
+                self.assertTrue(full)
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)
+PY
