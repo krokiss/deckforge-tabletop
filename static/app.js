@@ -2281,7 +2281,7 @@ function renderDashboard() {
       <thead>
         <tr>
           <th>Exercise</th>
-          <th>Delete</th>
+          <th>Actions</th>
           <th>Category</th>
           <th>Date Completed</th>
           <th>Participants</th>
@@ -2299,10 +2299,16 @@ function renderDashboard() {
           const catLabel = ceCat === 'IT' ? 'IT' : (ceCat === 'BO' ? 'BO' : (ceCat === 'BCP' ? 'BCP' : (ex.category || 'N/A')));
           return `<tr>
             <td><strong>${esc(ex.name || 'Untitled')}</strong></td>
-            <td><button class="dash-delete" onclick="deleteExercise('${ex.id}')" title="Remove this run from history">
-              <svg viewBox="0 0 16 16" width="12" height="12"><path d="M3 4.5h10M6.5 4.5V3h3v1.5M4.5 4.5l.6 8h5.8l.6-8M4 4.5l.6 8h6.8l.6-8" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg>
-              Delete
-            </button></td>
+            <td class="dash-actions">
+              <button class="dash-download" onclick="downloadTranscriptForExercise('${ex.id}')" title="Download the raw spoken transcription as a text file">
+                <svg viewBox="0 0 16 16" width="12" height="12"><path d="M8 2v8M4.5 7L8 10.5 11.5 7" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/><path d="M2.5 12.5h11" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
+                Transcript
+              </button>
+              <button class="dash-delete" onclick="deleteExercise('${ex.id}')" title="Remove this run from history">
+                <svg viewBox="0 0 16 16" width="12" height="12"><path d="M3 4.5h10M6.5 4.5V3h3v1.5M4.5 4.5l.6 8h5.8l.6-8M4 4.5l.6 8h6.8l.6-8" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg>
+                Delete
+              </button>
+            </td>
             <td><span class="dash-badge ${catClass}">${esc(catLabel)}</span></td>
             <td>${esc(dateStr)}</td>
             <td><span class="dash-roles" title="${esc(roles)}">${esc(roles.length > 40 ? roles.substring(0, 40) + '...' : roles)}</span></td>
@@ -2388,6 +2394,47 @@ async function downloadAARForExercise(exerciseId) {
   } catch (e) {
     showToast('Download failed: ' + e.message, true);
   }
+}
+
+/* Raw spoken transcription of one run, as plain text. Uses the transcript
+   entries kept with the history record, or falls back to the
+   "Transcript (voice)" section of the saved notes. */
+function rawTranscriptForExercise(exercise) {
+  const entries = Array.isArray(exercise && exercise.transcript) ? exercise.transcript : [];
+  const lines = [];
+  entries.forEach(t => {
+    const text = String((t && t.text) || '').replace(/\s+/g, ' ').trim();
+    if (!text) return;
+    let ts = String((t && t.ts) || '').replace('T', ' ').replace(/\.\d+Z?$/, '').replace(/Z$/, '').trim();
+    const who = (t && t.speaker) ? ' (' + t.speaker + ')' : '';
+    lines.push((ts ? '[' + ts + ']' : '') + who + ' ' + text);
+  });
+  if (lines.length) return lines.join('\n') + '\n';
+  const notes = String((exercise && exercise.notes) || '');
+  const m = notes.match(/^##\s*Transcript\s*\(voice\)\s*$/mi);
+  if (m) {
+    const rest = notes.slice(m.index + m[0].length);
+    const next = rest.search(/^##\s+/m);
+    const section = (next === -1 ? rest : rest.slice(0, next)).trim();
+    if (section && !/^_No speech was transcribed/i.test(section)) return section + '\n';
+  }
+  return '';
+}
+
+function downloadTranscriptForExercise(exerciseId) {
+  const exercise = completedExercises.find(e => e.id === exerciseId);
+  if (!exercise) {
+    showToast('Exercise not found', true);
+    return;
+  }
+  const text = rawTranscriptForExercise(exercise);
+  if (!text) {
+    showToast('No spoken transcription was saved for this exercise', true);
+    return;
+  }
+  const date = exercise.completed_date || exercise.completedDate || 'date';
+  downloadTextFile(slug(exercise.name || 'exercise') + '-transcript-' + date + '.txt', text, 'text/plain;charset=utf-8');
+  showToast('Transcript downloaded: ' + exercise.name);
 }
 
 function downloadNotesForExercise(exerciseId) {

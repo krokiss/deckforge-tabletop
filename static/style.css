@@ -803,5 +803,7 @@ textarea.field-input { min-height: 74px; resize: vertical; font-family: var(--mo
   transition: background .15s;
 }
 .dash-delete:hover { background: rgba(248, 113, 113, .12); }
+.dash-actions { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; }
+.dash-actions .dash-download, .dash-actions .dash-delete { padding: 3px 6px; }
 .dash-roles { color: var(--text-2); font-size: 12px; max-width: 200px; overflow: hidden;
   text-overflow: ellipsis; white-space: nowrap; }
