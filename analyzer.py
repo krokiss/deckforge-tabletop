@@ -437,25 +437,20 @@ def _domain_rules_from_curated(curated):
 def _domain_rule(domain, rules=None):
     low = clean(domain).lower()
     for r in (rules or []):
-        if isinstance(r, dict):
-            keys = r.get("keys") or r.get("domains") or []
-            terms = r.get("terms") or []
-            actions = r.get("actions") or r.get("capa") or []
-        elif isinstance(r, (list, tuple)) and len(r) >= 3:
-            keys, terms, actions = r[0], r[1], r[2]
-        else:
+        if not isinstance(r, dict):
             continue
+        keys = r.get("keys") or r.get("domains") or []
+        terms = r.get("terms") or []
+        actions = r.get("actions") or r.get("capa") or []
         if any(str(k).lower() in low for k in keys):
             return [str(t) for t in terms], [dict(a) for a in (actions or []) if isinstance(a, dict)]
     return None, None
 
 
-def _capability_rows(rows, evidence_lines, hits, cap_level, segments=None, speech_text="", curated=None,
-                     scenario_highlights=None):
+def _capability_rows(rows, evidence_lines, hits, cap_level, segments=None, speech_text="", curated=None):
     out = []
     n = max(1, len(evidence_lines))
-    sh = list(scenario_highlights or [])
-    for i, r in (enumerate(rows or [])):
+    for r in (rows or []):
         if not isinstance(r, dict):
             continue
         domain = clean(r.get("domain"))
@@ -508,8 +503,6 @@ def _capability_rows(rows, evidence_lines, hits, cap_level, segments=None, speec
                 if key.lower() in low_domain or low_domain in key.lower():
                     fact_sentences = list(sents or [])
                     break
-        if not fact_sentences and sh:
-            fact_sentences = [sh[i % len(sh)]]
         highlight = ""
         if fact_sentences:
             highlight = _trim_sentence(" ".join(fact_sentences), 300)
@@ -796,17 +789,19 @@ def analyze(transcript, live_responses=None, capability_rows=None, curated=None,
     score = {"score": "%d / 5" % level, "rating": rating, "risk": risk,
              "priority": priority, "points": pts, "basis": basis}
     capability = _capability_rows(capability_rows, evidence, hits, cap_level, segments,
-                                  " ".join(lines), curated=curated,
-                                  scenario_highlights=scenario_highlights)
+                                  " ".join(lines), curated=curated)
     capa = _derived_capa(capability, curated=curated)
     # Clean transcript summary bullets come from the domain highlights.
-    clean_bullets = []
-    for c in capability:
-        h = c.get("highlight") or ""
-        if h and not h.startswith("No direct evidence") and h not in clean_bullets:
-            clean_bullets.append(h)
-    if not clean_bullets and points:
-        clean_bullets = [_trim_sentence(p, 220) for p in points]
+    if scenario_highlights and not (curated and curated.get("domain_highlights")):
+        clean_bullets = [_trim_sentence(h, 220) for h in scenario_highlights]
+    else:
+        clean_bullets = []
+        for c in capability:
+            h = c.get("highlight") or ""
+            if h and not h.startswith("No direct evidence") and h not in clean_bullets:
+                clean_bullets.append(h)
+        if not clean_bullets and points:
+            clean_bullets = [_trim_sentence(p, 220) for p in points]
 
     return {
         "line_count": len(lines),

@@ -270,11 +270,8 @@ class ScenarioHighlightFallback(unittest.TestCase):
             ["The team discussed the incident and response."], None, cap_rows,
             curated=None, scenario_highlights=sh)
         self.assertIsNotNone(talk)
-        for c in talk["capability"]:
-            self.assertIn(c["highlight"], sh)
-        self.assertTrue(talk["summary_bullets"])
-        for b in talk["summary_bullets"]:
-            self.assertIn(b, sh)
+        expected = [analyzer._trim_sentence(h, 220) for h in sh]
+        self.assertEqual(talk["summary_bullets"], expected[:5])
 
     def test_no_fallback_without_highlights(self):
         import scenarios as _scn
@@ -289,11 +286,10 @@ class ScenarioHighlightFallback(unittest.TestCase):
             ["The team discussed the incident and response."], None, cap_rows,
             curated=None, scenario_highlights=None)
         self.assertIsNotNone(talk)
-        # Without curated or scenario highlights, highlights come from spoken
-        # segments or the generic fallback; none of the scenario highlights.
         sh = list(aa["data"].get("highlights") or [])
-        for c in talk["capability"]:
-            self.assertNotIn(c["highlight"], sh)
+        trimmed = [analyzer._trim_sentence(h, 220) for h in sh]
+        for b in talk["summary_bullets"]:
+            self.assertNotIn(b, trimmed)
 
 
 if __name__ == "__main__":
