@@ -189,6 +189,25 @@ BCP_SCENARIOS = [
             {"item": "Pre-approve consumer IVR wording for a telephony outage (A.5.26)", "owner": "Marketing & Communications"},
             {"item": "Add a standby task list for agents when telephony is down (A.6.3, A.5.29)", "owner": "Team Leaders (WI / PH)"},
         ],
+        "curated": {
+            "domain_highlights": {
+                "activation": [
+                    "The Program Manager declared the outage and notified Church & Dwight inside the first hour.",
+                    "The activation trigger for a full telephony loss is clear, but the authority to declare it must be stated in the plan.",
+                ],
+                "coverage": [
+                    "Team Leaders reached agents on all three sites and kept them on standby.",
+                    "Agents need a written standby task when there is no telephony to work.",
+                ],
+                "technical": [
+                    "The CXOne vendor escalation path needs one named owner and a response time.",
+                ],
+                "lesson": [
+                    "All consumer wording waited for Church & Dwight approval before it went out.",
+                ],
+            },
+            "question_facts": [],
+        },
         "next_step": "Activation authority confirmed with Church & Dwight within 10 working days; vendor escalation path tested at the next drill.",
     },
     # ------------------------------------------------------------------ #
@@ -364,6 +383,23 @@ BCP_SCENARIOS = [
             {"item": "Assign the CRM catch-up owner and a daily backlog count (A.5.29)", "owner": "Program Manager"},
             {"item": "Agree the alternate entry option with Church & Dwight if the outage passes 2 days (A.5.20)", "owner": "Client Relations (Church & Dwight)"},
         ],
+        "curated": {
+            "domain_highlights": {
+                "coverage": [
+                    "Silent call handling stopped and the manual form started within the first hour.",
+                ],
+                "data integrity": [
+                    "The adverse event was flagged for first entry in the CRM.",
+                    "The team agreed who signs and audits the manual forms before the electronic copy is deleted.",
+                    "The 2-business-day entry clock needs an owner and a daily count during the outage.",
+                    "The adverse event rule must be on the form, not in the plan only.",
+                ],
+                "technical": [
+                    "The manual form works, but agents must be able to open SharePoint when Salesforce is down.",
+                ],
+            },
+            "question_facts": [],
+        },
         "next_step": "Manual-form drill within 30 days; catch-up plan and client alternate-entry option confirmed in the same window.",
     },
     # ------------------------------------------------------------------ #
@@ -425,6 +461,23 @@ BCP_SCENARIOS = [
             {"item": "Publish the no-network fallback steps for agents (A.6.3)", "owner": "Team Leaders (WI / PH)"},
             {"item": "Add the lost-call-time report to the client update (A.5.20)", "owner": "Client Relations (Church & Dwight)"},
         ],
+        "curated": {
+            "domain_highlights": {
+                "activation": [
+                    "The outage was reported to Church & Dwight with a single point of contact.",
+                ],
+                "coverage": [
+                    "Agents who reached the cloud applications outside the Alta network were back on calls within the hour.",
+                    "VPN capacity for a whole site working from home is not proven.",
+                ],
+                "technical": [
+                    "The team agreed a test list before returning to the office network.",
+                    "Remote access tokens must be with agents, not in a desk drawer.",
+                    "Agents need a fallback when cloud applications are reachable but the network is not.",
+                ],
+            },
+            "question_facts": [],
+        },
         "next_step": "Work-from-home load test in the next quarter; token issue to the whole team within 20 working days.",
     },
     # ------------------------------------------------------------------ #
@@ -486,6 +539,23 @@ BCP_SCENARIOS = [
             {"item": "Name the evidence custody owner for security incidents (A.5.28)", "owner": "Alta IT"},
             {"item": "Confirm with Church & Dwight that the care teams stay online during an Alta incident (A.5.29, A.5.20)", "owner": "Program Manager"},
         ],
+        "curated": {
+            "domain_highlights": {
+                "activation": [
+                    "The written notice to Church & Dwight went out inside the 24-hour window.",
+                    "The 24-hour notice rule and the two privacy mailboxes must be on the wall of every Team Leader.",
+                ],
+                "technical": [
+                    "The affected server was isolated and the cloud applications kept serving consumers.",
+                    "The team agreed which Alta systems stay offline until they are tested.",
+                ],
+                "data integrity": [
+                    "Consumer data stored on Alta internal servers must be inventoried before an incident.",
+                    "Evidence preservation and custody need an owner from the first hour.",
+                ],
+            },
+            "question_facts": [],
+        },
         "next_step": "Security notice tabletop at the next quarterly drill; data inventory complete within 30 days.",
     },
 ]
