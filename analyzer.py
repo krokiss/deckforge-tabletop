@@ -425,7 +425,7 @@ def _written_strength(text, spoken_lines, known_names=None):
 # Direct evidence terms and default CAPA actions for the standard continuity
 # capability domains. Other domains fall back to the TOPICS keyword match.
 _DOMAIN_RULES = (
-    (("activation", "notification"),
+    (("activation and notification",),
      ("notify", "notification", "alert", "client", "escalat", "approv", "activ",
       "hourly", "communicat", "inform", "weather message"),
      ({"item": "Document who can close a site, the client notification clock and the "
@@ -433,7 +433,7 @@ _DOMAIN_RULES = (
        "type": "Corrective", "owner": "Program Manager", "target": "0\u201330 days",
        "due": "30 days", "framework_focus": "ISO/IEC 27001:2022 A.5.24, A.5.29",
        "evidence": "Updated BCP section, client contact list and briefing record."},)),
-    (("coverage", "alternate"),
+    (("coverage and alternate process", "coverage and alternate"),
      ("work from home", "wfh", "coverage", "critical", "cross-train", "cross train",
       "volume", "team chat", "teams", "phone", "agents", "reps", "site", "staffing"),
      ({"item": "Publish the critical-rep list and cross-site coverage rules for phone, "
@@ -449,7 +449,7 @@ _DOMAIN_RULES = (
        "type": "Preventive", "owner": "Alta IT", "target": "30\u201390 days",
        "due": "90 days", "framework_focus": "ISO/IEC 27001:2022 A.8.20, A.5.29",
        "evidence": "Capacity test plan, test results and review log at management review."},)),
-    (("data integrity", "catch"),
+    (("data integrity and catch-up", "data integrity and catch"),
      ("manual", "form", "ticket", "crm", "salesforce", "sign-off", "sign off", "audit",
       "catch-up", "catch up", "quality", "data entry", "spreadsheet", "document"),
      ({"item": "Add the manual intake form, sign-off and CRM catch-up timing for a weather "
@@ -465,7 +465,7 @@ _DOMAIN_RULES = (
        "type": "Preventive", "owner": "Alta IT", "target": "30\u201360 days",
        "due": "60 days", "framework_focus": "ISO/IEC 27001:2022 A.8.20, A.8.13, A.5.29",
        "evidence": "Updated escalation contacts, recovery targets, drill record and sign-off."},)),
-    (("lessons", "capa"),
+    (("lessons learned and capa",),
      ("after-action", "after action", "lesson", "review", "update", "owner", "bcp",
       "report", "training", "drill", "test", "action", "capa"),
      ({"item": "Review and update the BCP after this exercise, confirm the printed offline "
