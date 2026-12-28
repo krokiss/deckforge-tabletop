@@ -135,6 +135,75 @@ class NoTranscriptRuns(unittest.TestCase):
                 self.assertTrue(full)
 
 
+
+
+class AllScenarios(unittest.TestCase):
+    """Every generated scenario deck builds an AAR without error."""
+
+    @classmethod
+    def setUpClass(cls):
+        import scenarios as _scn
+        # De-duplicate by title (SCENARIOS already extends BCP_SCENARIOS).
+        seen = set()
+        cls.scenarios = []
+        for sc in (_scn.SCENARIOS or []):
+            t = str(sc.get("title") or "").strip()
+            if t in seen:
+                continue
+            seen.add(t)
+            cls.scenarios.append(sc)
+        cls.assertTrue(cls.scenarios, "no scenarios")
+
+    def test_every_scenario_builds_aar(self):
+        import scenarios as _scn
+        import server
+        for sc in self.scenarios:
+            with self.subTest(title=sc.get("title")):
+                deck = _scn._build_deck(sc)
+                full, err = server.build_afteraction(
+                    deck["name"], deck["slides"], None, "2026-01-01",
+                    deck.get("injects"), [])
+                self.assertIsNone(err, msg=str(err))
+                self.assertTrue(full)
+
+    def test_every_scenario_question_rows_match(self):
+        import scenarios as _scn
+        import analyzer
+        for sc in self.scenarios:
+            with self.subTest(title=sc.get("title")):
+                deck = _scn._build_deck(sc)
+                qs = analyzer.slide_questions(deck["slides"])
+                rows = analyzer.capture_question_responses(
+                    deck["slides"], [], None)
+                self.assertEqual(len(rows), len(qs))
+
+    def test_bcp_scenarios_have_curated_data(self):
+        import scenarios as _scn
+        for sc in self.scenarios:
+            title = str(sc.get("title") or "").strip()
+            if not title.startswith("BCP"):
+                continue
+            with self.subTest(title=title):
+                cur = _scn.curated_for_scenario(title)
+                self.assertIsNotNone(cur)
+
+    def test_every_scenario_capa_items_rendered(self):
+        import scenarios as _scn
+        import server
+        for sc in self.scenarios:
+            actions = sc.get("actions") or []
+            if not actions:
+                continue
+            with self.subTest(title=sc.get("title")):
+                deck = _scn._build_deck(sc)
+                full, err = server.build_afteraction(
+                    deck["name"], deck["slides"], None, "2026-01-01",
+                    deck.get("injects"), [])
+                self.assertIsNone(err, msg=str(err))
+                import html as _html
+                for a in actions:
+                    self.assertIn(_html.escape(str(a.get("item") or "")), full)
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
-PY
