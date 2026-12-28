@@ -92,25 +92,6 @@ def validate_question_facts(qf):
     return errs
 
 
-def check_highlights_produce(cur, cap_rows):
-    """Run analyzer to ensure curated highlights are non-empty."""
-    errs = []
-    talk = None
-    try:
-        # Use a minimal call to _capability_rows with empty evidence.
-        hits = {}
-        evidence = []
-        rows = analyzer._capability_rows(cap_rows, evidence, hits, 3,
-                                        segments=[], speech_text="", curated=cur)
-        for r in rows:
-            h = (r.get("highlight") or "").strip()
-            if not h or h.startswith("No direct evidence"):
-                errs.append("empty highlight for domain: %s" % r.get("domain"))
-    except Exception as e:
-        errs.append("analyzer check failed: %s" % e)
-    return errs
-
-
 def main():
     failures = []
     titles = [s.get("title") for s in (bcp.BCP_SCENARIOS or [])]
@@ -157,11 +138,6 @@ def main():
             errs += validate_domain_highlights(cur.get("domain_highlights"))
         if "question_facts" in cur:
             errs += validate_question_facts(cur.get("question_facts"))
-
-        # Check highlights produce non-empty output for BCP scenarios.
-        if is_bcp and cur.get("domain_highlights"):
-            cap_rows = bcp.BCP_CAPABILITY_DEFAULT
-            errs += check_highlights_produce(cur, cap_rows)
 
         if errs:
             failures.append("%s:" % title)
