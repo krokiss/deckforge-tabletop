@@ -1548,7 +1548,22 @@ def build_afteraction(name, slides, live_responses=None, completed_date=None, in
     # Local analysis of the spoken phrases and written role responses:
     # executive summary, response analysis and scoring. None when the
     # exercise has neither a transcript nor a written response.
-    talk = analyzer.analyze(transcript, live_responses, rows("capability"))
+    # Resolve exercise-specific curated summary data (clean highlights and
+    # question summaries) from the scenario, so analyzer.py stays generic.
+    _scenario_title = ""
+    for _sl in (slides or []):
+        if str((_sl or {}).get("name") or "").strip() == "Title":
+            _d = (_sl.get("data") or {}) if isinstance(_sl, dict) else {}
+            _scenario_title = str((_d.get("scenario") or {}).get("title") or "").strip()
+            break
+    if not _scenario_title:
+        _scenario_title = str(name or "").replace("Table Top Exercise · ", "").strip()
+    try:
+        import scenarios as _scn
+        _curated = _scn.curated_for_scenario(_scenario_title)
+    except Exception:
+        _curated = None
+    talk = analyzer.analyze(transcript, live_responses, rows("capability"), curated=_curated)
 
     def esc(v):
         return _html.escape("" if v is None else str(v))
@@ -1790,7 +1805,7 @@ def build_afteraction(name, slides, live_responses=None, completed_date=None, in
             dec_html += bullets(resps)
     if dec_html:
         tr_parts.append("<h3>Decision points</h3>" + dec_html)
-    q_rows = analyzer.capture_question_responses(slides, transcript, live_responses)
+    q_rows = analyzer.capture_question_responses(slides, transcript, live_responses, curated=_curated)
     if q_rows and (any(r.get("captured") for r in q_rows)
                    or analyzer.normalize_transcript(transcript)):
         tr_parts.append(

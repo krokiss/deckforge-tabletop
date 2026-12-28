@@ -460,6 +460,29 @@ def sanitize_actions(actions, listed):
             for a in (actions or [])]
 
 
+def curated_for_scenario(title):
+    """Return the curated summary data for a scenario title, or None.
+
+    Curated data holds exercise-specific clean highlights and question
+    summaries that used to be hard-coded in analyzer.py. Only scenarios
+    that carry a 'curated' key return data; others use generic logic.
+    """
+    t = str(title or "").strip()
+    t = t.replace("Table Top Exercise \u00b7 ", "").strip()
+    # Try BCP scenarios first, then the rest.
+    try:
+        from bcp import BCP_SCENARIOS
+        for s in BCP_SCENARIOS:
+            if str(s.get("title") or "").strip() == t:
+                return s.get("curated")
+    except Exception:
+        pass
+    for s in (SCENARIOS or []):
+        if str(s.get("title") or "").strip() == t:
+            return s.get("curated")
+    return None
+
+
 def roles_of(deck):
     """The deck's listed roles, read from its Roles slide."""
     for sl in deck.get("slides") or []:

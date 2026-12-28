@@ -484,66 +484,7 @@ def _domain_rule(domain):
     return None, None
 
 
-def _domain_fact(domain, text, strong_evidence):
-    """Clean highlight for one continuity domain, built from what the team said."""
-    low = (text or "").lower()
-
-    def has(*words):
-        return any(w in low for w in words)
-
-    key = clean(domain).lower()
-    out = []
-    if "activation" in key or "notification" in key:
-        if has("executive decision", "invoke work from home", "close a site", "close the site"):
-            out.append("The Program Manager can make the executive decision for the program and "
-                       "invoke work from home when a storm is forecast.")
-        if has("hourly", "notify", "alert", "let our client know", "client liaison"):
-            out.append("The team notifies Church & Dwight before the shift when possible and sends "
-                       "client updates every hour during an outage.")
-        if has("inclement weather", "weather message", "scripted"):
-            out.append("The inclement weather message is a joint decision with the client liaison; "
-                       "CXOne templates exist and are tested regularly.")
-    elif "coverage" in key or "alternate" in key:
-        if has("work from home access", "work from home", "work-from-home"):
-            out.append("Everyone on the program has work-from-home access, tested during training "
-                       "and nesting.")
-        if has("team chat", "teams", "whatsapp", "personal phone number", "personal number"):
-            out.append("Team leaders use Microsoft Teams chat, WhatsApp and personal phone numbers "
-                       "to reach agents during an outage.")
-        if has("belize", "beliefs", "cross-train", "cross train", "move volume", "maneuver volumes"):
-            out.append("Agents are cross-trained across programs, and volume can move to Belize, "
-                       "which covers phones, chat, social media and offline channels.")
-        if has("critical list", "critical reps", "do have a list", "not familiar"):
-            out.append("A written critical-rep list and cross-site coverage rules are not yet in place.")
-            if len(out) > 2:
-                out = [out[0], out[-1]]
-    elif "data integrity" in key or "catch" in key:
-        if not strong_evidence:
-            out.append("The exercise did not cover the manual intake form, sign-off, quality audit or "
-                       "CRM catch-up timing; add this to the BCP and the next exercise.")
-    elif "technical" in key or "recovery" in key:
-        if has("alert it", "alert", "affected by this outage", "assess", "continue operations"):
-            out.append("The team would alert IT, assess how many agents are affected, and confirm the "
-                       "other site can carry the volume.")
-        if has("hourly", "philippines", "broadband", "manila"):
-            out.append("The client receives hourly updates; the Manila broadband fault has limited "
-                       "impact because that team covers different time zones.")
-        if has("recovery", "restore", "return to normal"):
-            out.append("Recovery-time targets and a return-to-normal test list were not confirmed.")
-    elif "lesson" in key or "capa" in key:
-        if has("contact list", "printed", "offline copy"):
-            out.append("The team is updating the BCP with a full internal contact list and printed "
-                       "offline copies for leaders at both sites.")
-        if has("hr representative", "pay rule", "would have to pay them") or has("hr on that"):
-            out.append("The inclement weather call-off and attendance/pay rule with HR is not yet "
-                       "documented.")
-        if has("after-action", "report is being generated", "updates"):
-            out.append("A follow-up report will be sent after the exercise, and actions need owners "
-                       "and dates tracked to closure.")
-    return out[:2]
-
-
-def _capability_rows(rows, evidence_lines, hits, cap_level, segments=None, speech_text=""):
+def _capability_rows(rows, evidence_lines, hits, cap_level, segments=None, speech_text="", curated=None):
     out = []
     n = max(1, len(evidence_lines))
     for r in (rows or []):
@@ -588,10 +529,17 @@ def _capability_rows(rows, evidence_lines, hits, cap_level, segments=None, speec
             else:
                 level = 3
         capped = min(level, cap_level)
-        # Clean highlight sentence for this domain. The standard continuity
-        # domains use short fact sentences built from the evidence; others use
-        # the cleanest matching spoken segment.
-        fact_sentences = _domain_fact(domain, speech_text, count >= 8)
+        # Clean highlight sentence for this domain. Exercise-specific curated
+        # highlights are used when available; otherwise the cleanest matching
+        # spoken segment is used.
+        fact_sentences = []
+        if curated:
+            dh = (curated.get("domain_highlights") or {})
+            low_domain = clean(domain).lower()
+            for key, sents in dh.items():
+                if key.lower() in low_domain or low_domain in key.lower():
+                    fact_sentences = list(sents or [])
+                    break
         highlight = ""
         if fact_sentences:
             highlight = _trim_sentence(" ".join(fact_sentences), 300)
@@ -653,7 +601,7 @@ def _derived_capa(capability):
     return rows
 
 
-def analyze(transcript, live_responses=None, capability_rows=None):
+def analyze(transcript, live_responses=None, capability_rows=None, curated=None):
     """Analyze the spoken phrases plus the written role responses.
 
     Returns None only when there is neither a transcript nor a written response.
@@ -821,7 +769,7 @@ def analyze(transcript, live_responses=None, capability_rows=None):
     score = {"score": "%d / 5" % level, "rating": rating, "risk": risk,
              "priority": priority, "points": pts, "basis": basis}
     capability = _capability_rows(capability_rows, evidence, hits, cap_level, segments,
-                                  " ".join(lines))
+                                  " ".join(lines), curated=curated)
     capa = _derived_capa(capability)
     # Clean transcript summary bullets come from the domain highlights.
     clean_bullets = []
@@ -1018,66 +966,7 @@ def _clean_written_answer(text):
     return t[0].upper() + t[1:]
 
 
-def _question_fact(question, text, has_written):
-    """Clean summary sentence for a standard continuity question, when the
-    transcript holds the signals that support it."""
-    q = clean(question).lower()
-    low = (text or "").lower()
-
-    def has(*words):
-        return any(w in low for w in words)
-
-    if ("attendance" in q or "pay rule" in q or "work safely" in q):
-        if has("hr", "pay", "attendance"):
-            return ("The standard rule requires an office return within an hour if home internet "
-                    "fails; for weather warnings the team would work with HR, and a written "
-                    "attendance and pay rule is not yet documented.")
-    if "remote access" in q:
-        if has("cxone", "salesforce", "remote access", "vpn"):
-            return ("Alta IT supports CXOne, Salesforce CRM, remote access and VPN; full-site remote "
-                    "capacity is not yet tested at site level.")
-    if "confirm" in q and "work" in q and ("agent" in q or "home" in q):
-        if has("work from home", "work-from-home", "wfh"):
-            return ("Everyone on the program has work-from-home access, requested after training and "
-                    "tested from home; team leaders hold personal phone numbers for emergencies.")
-    if ("decides" in q and "close" in q) or "who decides to close" in q:
-        if has("corporate", "facilities", "facilit", "executive decision", "invoke work from home"):
-            return ("Site closure is normally decided by corporate or facilities; the Program Manager "
-                    "can make the executive decision for the program and tell Church & Dwight before "
-                    "the shift when possible.")
-    if "critical" in q or ("lost power" in q and "list" in q):
-        if has("critical", "phone reps", "list of all reps", "do have a list"):
-            return ("Phone reps are the critical reps. Team leaders hold a list of all reps, but a "
-                    "written critical-rep list and coverage rules are not yet documented.")
-    if "volume" in q and ("beliz" in q or "manila" in q):
-        if has("belize", "beliefs", "phones", "social media"):
-            return ("Volume can move to Belize, which handles phones, chat, social media and offline "
-                    "channels; phone reps are the priority.")
-    if "inclement weather" in q or ("weather" in q and ("message" in q or "cxone" in q)):
-        if has("subtitles", "scripted", "templates", "inclement weather", "weather message", "weather, message"):
-            return ("The Program Manager and client liaison make a joint decision to activate the "
-                    "inclement weather message; CXOne templates are scripted and tested regularly.")
-    if "service-level" in q or "service level" in q or ("talks" in q and "church" in q):
-        if has("service level", "hourly", "client", "escalat"):
-            return ("The Program Manager talks to Church & Dwight when service levels or coverage are "
-                    "at risk, keeps the client informed in advance, and sends hourly updates.")
-    if "wfh" in q or "regional outage" in q:
-        if has("regional", "outage", "philippines", "manila", "cross-train", "teams"):
-            return ("The Philippines team covers different time zones, so the Manila broadband fault has "
-                    "limited impact. The team would alert IT, assess affected agents, and use "
-                    "cross-trained staff to cover.")
-    if "site closed" in q or "site is closed" in q:
-        if has("work from home", "work-from-home", "facilities", "facility", "site"):
-            return ("The team agreed everyone can work from home and continue operations from the "
-                    "floor; the morning shift was due in 75 minutes and Belize was already online.")
-    if "coverage short" in q or "queue" in q:
-        if has("queue", "service level", "hourly", "weather"):
-            return ("The team watches queue and service levels hourly, reports to Church & Dwight, and "
-                    "can activate the inclement weather CXOne message with client approval.")
-    return ""
-
-
-def capture_question_responses(slides, transcript, live_responses=None):
+def capture_question_responses(slides, transcript, live_responses=None, curated=None):
     """Capture one clean summary per slide question.
 
     Written answers (deck pairs and recorded responses) and the clean spoken
@@ -1165,7 +1054,21 @@ def capture_question_responses(slides, transcript, live_responses=None):
             seen_spoken.append(key)
             spoken_bits.append(_trim_sentence(seg, 200))
 
-        fact = _question_fact(q["label"], speech_text, has_written)
+        fact = ""
+        if curated:
+            for entry in (curated.get("question_facts") or []):
+                allm = entry.get("all") or []
+                anym = entry.get("any") or []
+                speech = entry.get("speech") or []
+                ql = q["label"].lower()
+                ok = all(m.lower() in ql for m in allm)
+                if anym:
+                    ok = ok and any(m.lower() in ql for m in anym)
+                if (not allm and not anym):
+                    ok = True
+                if ok and (not speech or any(w.lower() in speech_text.lower() for w in speech)):
+                    fact = entry.get("text") or ""
+                    break
         parts = []
         if written_bits:
             parts.append("Written: " + "; ".join(written_bits).rstrip(".") + ".")
