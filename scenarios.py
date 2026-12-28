@@ -471,10 +471,16 @@ def curated_for_scenario(title):
     t = t.replace("Table Top Exercise \u00b7 ", "").strip()
     # Try BCP scenarios first, then the rest.
     try:
-        from bcp import BCP_SCENARIOS
+        from bcp import BCP_SCENARIOS, BCP_CURATED_DEFAULT
         for s in BCP_SCENARIOS:
             if str(s.get("title") or "").strip() == t:
-                return s.get("curated")
+                base = dict(BCP_CURATED_DEFAULT)
+                cur = s.get("curated")
+                if isinstance(cur, dict):
+                    merged = dict(base)
+                    merged.update(cur)
+                    return merged
+                return base
     except Exception:
         pass
     for s in (SCENARIOS or []):

@@ -489,3 +489,91 @@ BCP_SCENARIOS = [
         "next_step": "Security notice tabletop at the next quarterly drill; data inventory complete within 30 days.",
     },
 ]
+
+
+# ---------------------------------------------------------------------------
+# BCP-specific AAR rules moved out of analyzer.py so the analyzer stays
+# generic. These are consumed via curated_for_scenario() for BCP exercises.
+# ---------------------------------------------------------------------------
+BCP_ASR_FIXES = [
+    [r"\bincrement\s+(?:weather|met\s*brother|met\s*her|whether)\b", "inclement weather"],
+    [r"\bchurch\s*(?:and|in|n|&)?\s*(?:white|dwight)\b", "Church & Dwight"],
+    [r"\bturkey\s+dwight\b", "Church & Dwight"],
+    [r"\bcx\s*(?:one|1)\b", "CXOne"],
+    [r"\bdelafany\b", "telephony"],
+    [r"\bv[\s-]*[nm]\b", "VPN"],
+    [r"\bk[\s-]*t[\s-]*b\b", "tabletop"],
+    [r"\bemblemen\b", "implement"],
+    [r"\bcrowd\s+rules\b", "ground rules"],
+    [r"\bfor\s+civilities\b", "for facilities"],
+    [r"\b(?:the\s+)?nina\s+(?:site|area|side|oldidge)\b", "the Neenah site"],
+    [r"\bthe\s+ninus\b", "the Neenah site"],
+    [r"\binna\s+beliefs\b", "Neenah and Belize"],
+    [r"\bintract\b", "inject"],
+    [r"\bjack\s+one\b", "inject one"],
+    [r"\bthe\s+qs\s+building\b", "the queue is building"],
+    [r"\brepartlet\b", "report it"],
+    [r"\bout-home\b", "work-from-home"],
+    [r"\bshouldn't\s+anything\s+ever\s+happen\b", "should anything ever happen"],
+]
+
+BCP_DOMAIN_RULES = [
+    {"keys": ["activation and notification"],
+     "terms": ["notify", "notification", "alert", "client", "escalat", "approv", "activ",
+               "hourly", "communicat", "inform", "weather message"],
+     "actions": [
+        {"item": "Document who can close a site, the client notification clock and the "
+                 "escalation trigger in the BCP; name an alternate decision-maker and brief both teams.",
+         "type": "Corrective", "owner": "Program Manager", "target": "0\u201330 days",
+         "due": "30 days", "framework_focus": "ISO/IEC 27001:2022 A.5.24, A.5.29",
+         "evidence": "Updated BCP section, client contact list and briefing record."}]},
+    {"keys": ["coverage and alternate process", "coverage and alternate"],
+     "terms": ["work from home", "wfh", "coverage", "critical", "cross-train", "cross train",
+               "volume", "team chat", "teams", "phone", "agents", "reps", "site", "staffing"],
+     "actions": [
+        {"item": "Publish the critical-rep list and cross-site coverage rules for phone, "
+                 "chat, social media and offline channels.",
+         "type": "Corrective", "owner": "Team Leaders (WI / PH)", "target": "0\u201330 days",
+         "due": "30 days", "framework_focus": "ISO/IEC 27001:2022 A.5.30, A.5.29",
+         "evidence": "Published critical-rep list, coverage roster and owner sign-off."},
+        {"item": "Write the inclement weather call-off, attendance and pay rule with HR into the BCP.",
+         "type": "Preventive", "owner": "Human Resources", "target": "0\u201330 days",
+         "due": "30 days", "framework_focus": "ISO/IEC 27001:2022 A.6.1, A.6.7",
+         "evidence": "Approved BCP rule, HR confirmation and team briefing record."},
+        {"item": "Test work-from-home access and remote capacity for a full site once a quarter.",
+         "type": "Preventive", "owner": "Alta IT", "target": "30\u201390 days",
+         "due": "90 days", "framework_focus": "ISO/IEC 27001:2022 A.8.20, A.5.29",
+         "evidence": "Capacity test plan, test results and review log at management review."}]},
+    {"keys": ["data integrity and catch-up", "data integrity and catch"],
+     "terms": ["manual", "form", "ticket", "crm", "salesforce", "sign-off", "sign off", "audit",
+               "catch-up", "catch up", "quality", "data entry", "spreadsheet", "document"],
+     "actions": [
+        {"item": "Add the manual intake form, sign-off and CRM catch-up timing for a weather "
+                 "event to the BCP and run a desktop check with both sites.",
+         "type": "Corrective", "owner": "Program Manager", "target": "30\u201360 days",
+         "due": "60 days", "framework_focus": "ISO/IEC 27001:2022 A.5.33, A.8.13",
+         "evidence": "Approved form, sign-off record, catch-up plan and desktop check notes."}]},
+    {"keys": ["technical recovery"],
+     "terms": ["cxone", "cx1", "salesforce", "remote access", "vpn", "it team", "ticket",
+               "restore", "recover", "outage", "system", "power", "broadband", "laptop", "equipment"],
+     "actions": [
+        {"item": "Add the CXOne and Salesforce escalation path, recovery-time targets and "
+                 "return-to-normal test list to the BCP; schedule a recovery drill.",
+         "type": "Preventive", "owner": "Alta IT", "target": "30\u201360 days",
+         "due": "60 days", "framework_focus": "ISO/IEC 27001:2022 A.8.20, A.8.13, A.5.29",
+         "evidence": "Updated escalation contacts, recovery targets, drill record and sign-off."}]},
+    {"keys": ["lessons learned and capa"],
+     "terms": ["after-action", "after action", "lesson", "review", "update", "owner", "bcp",
+               "report", "training", "drill", "test", "action", "capa"],
+     "actions": [
+        {"item": "Review and update the BCP after this exercise, confirm the printed offline "
+                 "contact lists at both sites, assign owners and dates, and track closure.",
+         "type": "Corrective", "owner": "Program Manager", "target": "0\u201330 days",
+         "due": "30 days", "framework_focus": "ISO/IEC 27001:2022 Clause 10.2, A.5.29",
+         "evidence": "Revised BCP, offline contact lists, CAPA register and closure evidence."}]},
+]
+
+BCP_CURATED_DEFAULT = {
+    "asr_fixes": BCP_ASR_FIXES,
+    "domain_rules": BCP_DOMAIN_RULES,
+}

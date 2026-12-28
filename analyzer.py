@@ -112,28 +112,6 @@ def _follow_up_lines(lines):
     return [l for l in lines if any(f in l.lower() for f in _FOLLOW_UP)]
 
 
-_ASR_FIXES = (
-    (r"\bincrement\s+(?:weather|met\s*brother|met\s*her|whether)\b", "inclement weather"),
-    (r"\bchurch\s*(?:and|in|n|&)?\s*(?:white|dwight)\b", "Church & Dwight"),
-    (r"\bturkey\s+dwight\b", "Church & Dwight"),
-    (r"\bcx\s*(?:one|1)\b", "CXOne"),
-    (r"\bdelafany\b", "telephony"),
-    (r"\bv[\s-]*[nm]\b", "VPN"),
-    (r"\bk[\s-]*t[\s-]*b\b", "tabletop"),
-    (r"\bemblemen\b", "implement"),
-    (r"\bcrowd\s+rules\b", "ground rules"),
-    (r"\bfor\s+civilities\b", "for facilities"),
-    (r"\b(?:the\s+)?nina\s+(?:site|area|side|oldidge)\b", "the Neenah site"),
-    (r"\bthe\s+ninus\b", "the Neenah site"),
-    (r"\binna\s+beliefs\b", "Neenah and Belize"),
-    (r"\bintract\b", "inject"),
-    (r"\bjack\s+one\b", "inject one"),
-    (r"\bthe\s+qs\s+building\b", "the queue is building"),
-    (r"\brepartlet\b", "report it"),
-    (r"\bout-home\b", "work-from-home"),
-    (r"\bshouldn't\s+anything\s+ever\s+happen\b", "should anything ever happen"),
-)
-
 _FILLER_WORDS = ("you", "thank you", "thanks", "okay", "ok", "yeah", "yes", "no",
                  "right", "alright", "correct", "sure", "hmm", "mm", "mmm",
                  "bye", "bye bye", "uh", "um", "well", "so", "and", "but")
@@ -146,13 +124,13 @@ def _is_filler_line(line):
     return low in _FILLER_WORDS or low in ("i do", "i know", "okay thank you")
 
 
-def _clean_speech(text):
+def _clean_speech(text, asr_fixes=None):
     """Clean one spoken phrase: fillers, common speech-to-text slips, spacing."""
     t = clean(text).replace("\u2026", " ")
     t = re.sub(r"\.\.+", " ", t)
     t = re.sub(r"^(?:(?:okay|ok|so|well|um+|uh+|yeah|yes|alright|right|thank you|thanks|"
                r"and|but|now)[,\s]+)+", "", t, flags=re.I)
-    for pat, repl in _ASR_FIXES:
+    for pat, repl in (asr_fixes or []):
         t = re.sub(pat, repl, t, flags=re.I)
     t = re.sub(r"\bi\b", "I", t)
     t = re.sub(r"\b(\w+)(?:\s+\1\b)+", r"\1", t, flags=re.I)
@@ -172,7 +150,7 @@ def _pause_seconds(ts):
     return int(m.group(1)) * 3600 + int(m.group(2)) * 60 + int(m.group(3))
 
 
-def _segments(transcript):
+def _segments(transcript, asr_fixes=None):
     """Join short speech-to-text phrases into clean sentence-sized segments."""
     segs, cur = [], []
     prev_sec = None
@@ -204,7 +182,7 @@ def _segments(transcript):
     flush()
     out = []
     for seg in segs:
-        s = _clean_speech(seg)
+        s = _clean_speech(seg, asr_fixes=asr_fixes)
         if s and len(s.split()) >= 3:
             out.append(s)
     return out
@@ -422,65 +400,53 @@ def _written_strength(text, spoken_lines, known_names=None):
     return 0.25 if len(low.split()) >= 4 else 0.0
 
 
-# Direct evidence terms and default CAPA actions for the standard continuity
-# capability domains. Other domains fall back to the TOPICS keyword match.
-_DOMAIN_RULES = (
-    (("activation and notification",),
-     ("notify", "notification", "alert", "client", "escalat", "approv", "activ",
-      "hourly", "communicat", "inform", "weather message"),
-     ({"item": "Document who can close a site, the client notification clock and the "
-               "escalation trigger in the BCP; name an alternate decision-maker and brief both teams.",
-       "type": "Corrective", "owner": "Program Manager", "target": "0\u201330 days",
-       "due": "30 days", "framework_focus": "ISO/IEC 27001:2022 A.5.24, A.5.29",
-       "evidence": "Updated BCP section, client contact list and briefing record."},)),
-    (("coverage and alternate process", "coverage and alternate"),
-     ("work from home", "wfh", "coverage", "critical", "cross-train", "cross train",
-      "volume", "team chat", "teams", "phone", "agents", "reps", "site", "staffing"),
-     ({"item": "Publish the critical-rep list and cross-site coverage rules for phone, "
-               "chat, social media and offline channels.",
-       "type": "Corrective", "owner": "Team Leaders (WI / PH)", "target": "0\u201330 days",
-       "due": "30 days", "framework_focus": "ISO/IEC 27001:2022 A.5.30, A.5.29",
-       "evidence": "Published critical-rep list, coverage roster and owner sign-off."},
-      {"item": "Write the inclement weather call-off, attendance and pay rule with HR into the BCP.",
-       "type": "Preventive", "owner": "Human Resources", "target": "0\u201330 days",
-       "due": "30 days", "framework_focus": "ISO/IEC 27001:2022 A.6.1, A.6.7",
-       "evidence": "Approved BCP rule, HR confirmation and team briefing record."},
-      {"item": "Test work-from-home access and remote capacity for a full site once a quarter.",
-       "type": "Preventive", "owner": "Alta IT", "target": "30\u201390 days",
-       "due": "90 days", "framework_focus": "ISO/IEC 27001:2022 A.8.20, A.5.29",
-       "evidence": "Capacity test plan, test results and review log at management review."},)),
-    (("data integrity and catch-up", "data integrity and catch"),
-     ("manual", "form", "ticket", "crm", "salesforce", "sign-off", "sign off", "audit",
-      "catch-up", "catch up", "quality", "data entry", "spreadsheet", "document"),
-     ({"item": "Add the manual intake form, sign-off and CRM catch-up timing for a weather "
-               "event to the BCP and run a desktop check with both sites.",
-       "type": "Corrective", "owner": "Program Manager", "target": "30\u201360 days",
-       "due": "60 days", "framework_focus": "ISO/IEC 27001:2022 A.5.33, A.8.13",
-       "evidence": "Approved form, sign-off record, catch-up plan and desktop check notes."},)),
-    (("technical recovery",),
-     ("cxone", "cx1", "salesforce", "remote access", "vpn", "it team", "ticket",
-      "restore", "recover", "outage", "system", "power", "broadband", "laptop", "equipment"),
-     ({"item": "Add the CXOne and Salesforce escalation path, recovery-time targets and "
-               "return-to-normal test list to the BCP; schedule a recovery drill.",
-       "type": "Preventive", "owner": "Alta IT", "target": "30\u201360 days",
-       "due": "60 days", "framework_focus": "ISO/IEC 27001:2022 A.8.20, A.8.13, A.5.29",
-       "evidence": "Updated escalation contacts, recovery targets, drill record and sign-off."},)),
-    (("lessons learned and capa",),
-     ("after-action", "after action", "lesson", "review", "update", "owner", "bcp",
-      "report", "training", "drill", "test", "action", "capa"),
-     ({"item": "Review and update the BCP after this exercise, confirm the printed offline "
-               "contact lists at both sites, assign owners and dates, and track closure.",
-       "type": "Corrective", "owner": "Program Manager", "target": "0\u201330 days",
-       "due": "30 days", "framework_focus": "ISO/IEC 27001:2022 Clause 10.2, A.5.29",
-       "evidence": "Revised BCP, offline contact lists, CAPA register and closure evidence."},)),
-)
+
+def _asr_fixes_from_curated(curated):
+    out = []
+    for item in ((curated or {}).get("asr_fixes") or []):
+        if isinstance(item, (list, tuple)) and len(item) >= 2:
+            out.append((str(item[0]), str(item[1])))
+        elif isinstance(item, dict):
+            p = item.get("pattern") or item.get("pat")
+            r = item.get("replacement") or item.get("repl")
+            if p is not None and r is not None:
+                out.append((str(p), str(r)))
+    return out
 
 
-def _domain_rule(domain):
+def _domain_rules_from_curated(curated):
+    rules = (curated or {}).get("domain_rules")
+    if rules is None:
+        rules = (curated or {}).get("capa_rules")
+    out = []
+    for r in (rules or []):
+        if isinstance(r, dict):
+            keys = r.get("keys") or r.get("domains") or []
+            terms = r.get("terms") or []
+            actions = r.get("actions") or r.get("capa") or []
+            out.append({"keys": [str(k) for k in keys],
+                        "terms": [str(t) for t in terms],
+                        "actions": [dict(a) for a in actions if isinstance(a, dict)]})
+        elif isinstance(r, (list, tuple)) and len(r) >= 3:
+            out.append({"keys": [str(k) for k in (r[0] or [])],
+                        "terms": [str(t) for t in (r[1] or [])],
+                        "actions": [dict(a) for a in (r[2] or []) if isinstance(a, dict)]})
+    return out
+
+
+def _domain_rule(domain, rules=None):
     low = clean(domain).lower()
-    for keys, terms, actions in _DOMAIN_RULES:
-        if any(k in low for k in keys):
-            return terms, actions
+    for r in (rules or []):
+        if isinstance(r, dict):
+            keys = r.get("keys") or r.get("domains") or []
+            terms = r.get("terms") or []
+            actions = r.get("actions") or r.get("capa") or []
+        elif isinstance(r, (list, tuple)) and len(r) >= 3:
+            keys, terms, actions = r[0], r[1], r[2]
+        else:
+            continue
+        if any(str(k).lower() in low for k in keys):
+            return [str(t) for t in terms], [dict(a) for a in (actions or []) if isinstance(a, dict)]
     return None, None
 
 
@@ -492,7 +458,7 @@ def _capability_rows(rows, evidence_lines, hits, cap_level, segments=None, speec
             continue
         domain = clean(r.get("domain"))
         blurb = (domain + " " + clean(r.get("assessment"))).lower()
-        terms, _ = _domain_rule(domain)
+        terms, _ = _domain_rule(domain, _domain_rules_from_curated(curated))
         matched = [name for name, words in TOPICS if any(w in blurb for w in words)]
         if terms:
             ids = [i for i, line in enumerate(evidence_lines)
@@ -588,11 +554,12 @@ def _capability_rows(rows, evidence_lines, hits, cap_level, segments=None, speec
     return out
 
 
-def _derived_capa(capability):
+def _derived_capa(capability, curated=None):
     """CAPA rows derived from the standard continuity capability domains."""
+    rules = _domain_rules_from_curated(curated)
     rows, seen = [], set()
     for row in (capability or []):
-        _, actions = _domain_rule(row.get("domain"))
+        _, actions = _domain_rule(row.get("domain"), rules)
         for a in (actions or []):
             key = a.get("item")
             if key and key not in seen:
@@ -607,7 +574,8 @@ def analyze(transcript, live_responses=None, capability_rows=None, curated=None)
     Returns None only when there is neither a transcript nor a written response.
     """
     lines = normalize_transcript(transcript)
-    segments = _segments(transcript)
+    _asr_fixes = _asr_fixes_from_curated(curated)
+    segments = _segments(transcript, asr_fixes=_asr_fixes)
     all_pairs = _response_pairs(live_responses)
     pairs = _dedupe_pairs(all_pairs)
     if not lines and not pairs:
@@ -770,7 +738,7 @@ def analyze(transcript, live_responses=None, capability_rows=None, curated=None)
              "priority": priority, "points": pts, "basis": basis}
     capability = _capability_rows(capability_rows, evidence, hits, cap_level, segments,
                                   " ".join(lines), curated=curated)
-    capa = _derived_capa(capability)
+    capa = _derived_capa(capability, curated=curated)
     # Clean transcript summary bullets come from the domain highlights.
     clean_bullets = []
     for c in capability:
@@ -974,7 +942,8 @@ def capture_question_responses(slides, transcript, live_responses=None, curated=
     Returns a list of {question, summary, captured, written, spoken}.
     """
     lines = normalize_transcript(transcript)
-    segments = _segments(transcript)
+    _asr_fixes = _asr_fixes_from_curated(curated)
+    segments = _segments(transcript, asr_fixes=_asr_fixes)
     speech_text = " ".join(lines)
     questions = slide_questions(slides)
     if not questions:
@@ -1045,7 +1014,7 @@ def capture_question_responses(slides, transcript, live_responses=None, curated=
         spoken.sort(key=lambda x: x[1])
         spoken_bits, seen_spoken = [], []
         for _, li in spoken:
-            seg = _clean_speech(segments[li])
+            seg = _clean_speech(segments[li], asr_fixes=_asr_fixes)
             if not seg:
                 continue
             key = set(_bit_key(seg).split())
