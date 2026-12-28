@@ -202,6 +202,9 @@ BCP_SCENARIOS = [
                 "technical": [
                     "The CXOne vendor escalation path needs one named owner and a response time.",
                 ],
+                "data integrity": [
+                    "The manual intake form and CRM catch-up steps were not exercised in this scenario; add them to the next drill.",
+                ],
                 "lesson": [
                     "All consumer wording waited for Church & Dwight approval before it went out.",
                 ],
@@ -385,6 +388,9 @@ BCP_SCENARIOS = [
         ],
         "curated": {
             "domain_highlights": {
+                "activation": [
+                    "The Program Manager declared the outage and notified Church & Dwight inside the first hour.",
+                ],
                 "coverage": [
                     "Silent call handling stopped and the manual form started within the first hour.",
                 ],
@@ -396,6 +402,9 @@ BCP_SCENARIOS = [
                 ],
                 "technical": [
                     "The manual form works, but agents must be able to open SharePoint when Salesforce is down.",
+                ],
+                "lesson": [
+                    "The adverse event rule must be on the form, not in the plan only.",
                 ],
             },
             "question_facts": [],
@@ -470,10 +479,16 @@ BCP_SCENARIOS = [
                     "Agents who reached the cloud applications outside the Alta network were back on calls within the hour.",
                     "VPN capacity for a whole site working from home is not proven.",
                 ],
+                "data integrity": [
+                    "The manual intake form and CRM catch-up steps were not exercised in this scenario; add them to the next drill.",
+                ],
                 "technical": [
                     "The team agreed a test list before returning to the office network.",
                     "Remote access tokens must be with agents, not in a desk drawer.",
                     "Agents need a fallback when cloud applications are reachable but the network is not.",
+                ],
+                "lesson": [
+                    "Remote access tokens must be with agents, not in a desk drawer.",
                 ],
             },
             "question_facts": [],
@@ -545,12 +560,18 @@ BCP_SCENARIOS = [
                     "The written notice to Church & Dwight went out inside the 24-hour window.",
                     "The 24-hour notice rule and the two privacy mailboxes must be on the wall of every Team Leader.",
                 ],
+                "coverage": [
+                    "Care coverage was maintained by keeping the cloud applications online during the incident.",
+                ],
                 "technical": [
                     "The affected server was isolated and the cloud applications kept serving consumers.",
                     "The team agreed which Alta systems stay offline until they are tested.",
                 ],
                 "data integrity": [
                     "Consumer data stored on Alta internal servers must be inventoried before an incident.",
+                    "Evidence preservation and custody need an owner from the first hour.",
+                ],
+                "lesson": [
                     "Evidence preservation and custody need an owner from the first hour.",
                 ],
             },
