@@ -2162,6 +2162,13 @@ class Handler(BaseHTTPRequestHandler):
         if AUTH_PASSWORD and not self._valid_session():
             self._json(401, {"error": "authentication required"})
             return
+        m = re.match(r"^/api/completed-exercises/([^/]+)$", path)
+        if m:
+            if store.delete_completed_exercise(m.group(1)):
+                self._json(200, {"ok": True})
+            else:
+                self._json(404, {"error": "exercise not found"})
+            return
         m = re.match(r"^/api/decks/([^/]+)$", path)
         if not m:
             self._json(404, {"error": "unknown endpoint"})

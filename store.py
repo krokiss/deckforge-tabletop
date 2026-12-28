@@ -203,3 +203,26 @@ class Store:
                 if ex.get("id") == exercise_id:
                     return dict(ex)
             return None
+
+    def delete_completed_exercise(self, exercise_id):
+        with _lock:
+            try:
+                names = os.listdir(HISTORY_DIR)
+            except OSError:
+                return False
+            for name in names:
+                if not name.endswith(".json"):
+                    continue
+                path = os.path.join(HISTORY_DIR, name)
+                try:
+                    with open(path, encoding="utf-8") as f:
+                        data = json.load(f)
+                except (OSError, ValueError):
+                    continue
+                if isinstance(data, dict) and data.get("id") == exercise_id:
+                    try:
+                        os.remove(path)
+                        return True
+                    except OSError:
+                        return False
+            return False
