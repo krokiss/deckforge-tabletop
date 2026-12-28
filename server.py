@@ -1342,6 +1342,10 @@ def _condense(text, limit=220):
     return t
 
 
+def clean_mod_text(v):
+    return re.sub(r"\s+", " ", str(v or "").strip())
+
+
 def _role_pairs(item):
     """[(role, response)] for one recorded inject/decision item."""
     body = str(item.get("body") or "").strip()
@@ -1351,9 +1355,16 @@ def _role_pairs(item):
         parsed = json.loads(body)
     except (ValueError, TypeError):
         parsed = None
+    placeholder = ("no response recorded", "no response captured", "none recorded",
+                   "not recorded", "n/a", "none", "-", "--")
+
+    def useful(v):
+        t = clean_mod_text(v).strip(".!;: ").lower()
+        return bool(t) and t not in placeholder
+
     if isinstance(parsed, dict):
-        return [(str(k).strip(), str(v).strip()) for k, v in parsed.items() if str(v).strip()]
-    return [("Discussion", body)]
+        return [(str(k).strip(), str(v).strip()) for k, v in parsed.items() if useful(v)]
+    return [("Discussion", body)] if useful(body) else []
 
 
 def _discussion_points(live_responses):
@@ -1653,16 +1664,29 @@ def build_afteraction(name, slides, live_responses=None, completed_date=None, in
         exec_inner += "<p><b>Participants:</b> %s</p>" % esc(", ".join(people))
     if story:
         exec_inner += "<p>%s</p>" % esc(story)
-    if callout:
+    domain_highlights = [c for c in ((talk or {}).get("capability") or [])
+                         if isinstance(c, dict) and c.get("highlight")]
+    if domain_highlights:
+        hl_html = "<ul>" + "".join(
+            "<li><b>%s (%s):</b> %s</li>" % (esc(c.get("domain")), esc(c.get("score")),
+                                              esc(c.get("highlight")))
+            for c in domain_highlights) + "</ul>"
+        exec_inner += "<div class='aar-callout'><b>Executive assessment:</b>%s</div>" % hl_html
+    elif callout:
         exec_inner += "<div class='aar-callout'><b>Executive assessment:</b> %s</div>" % esc(callout)
     resp_html = _discussion_prose_html(live_responses, listed_roles)
     if resp_html:
         exec_inner += ("<h3>Exercise discussion &amp; participant responses</h3>"
                        + resp_html)
     if talk:
+        summary_in_responses = bool(resp_html and talk.get("summary_paragraph"))
+        if summary_in_responses:
+            exec_inner += ("<p><b>Summary from the transcript:</b> %s</p>"
+                           % esc(talk["summary_paragraph"]))
         exec_inner += ("<h3>Executive summary of the exercise evidence</h3>"
-                       + "<p>%s</p>" % esc(talk["summary_paragraph"])
-                       + bullets(talk["summary_bullets"]))
+                       + ("" if summary_in_responses
+                          else "<p>%s</p>" % esc(talk["summary_paragraph"]))
+                       + bullets(talk.get("summary_bullets") or []))
         if talk.get("analysis_bullets"):
             exec_inner += ("<h3>Analysis of responses from the transcript and written answers</h3>"
                            + bullets(talk["analysis_bullets"]))
@@ -1773,9 +1797,9 @@ def build_afteraction(name, slides, live_responses=None, completed_date=None, in
             "<h3>Slide questions and summarized responses</h3>"
             + table(("Slide question", "Summarized response"),
                     ("question", "summary"), q_rows)
-            + "<p class='aar-note'>Each response is captured from the written answers "
-              "and the transcription, then summarized. The full transcription stays in "
-              "the separate notes file.</p>")
+            + "<p class='aar-note'>Each response combines the written answers with a clean "
+              "summary of the transcription. The full transcription stays in the separate "
+              "notes file.</p>")
     if tr_parts:
         parts.append(section("Timeline of Events & Decision Points (§8.6.2)", "".join(tr_parts)))
     else:
@@ -1874,7 +1898,7 @@ def build_afteraction(name, slides, live_responses=None, completed_date=None, in
               "final applicability should be validated against the organization's audit scope and Statement of "
               "Applicability.</p>"))
 
-    capa = rows("capa")
+    capa = (talk or {}).get("capa") or rows("capa")
     if capa and listed_roles:
         fallback_owner = ("Program Manager" if "Program Manager" in listed_roles
                           else listed_roles[0])
