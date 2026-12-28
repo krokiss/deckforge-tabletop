@@ -489,6 +489,9 @@ def curated_for_scenario(title):
             base = {}
             if cat == IT:
                 base.update(IT_CURATED_DEFAULT)
+                sc = IT_SCENARIO_CURATED.get(t)
+                if isinstance(sc, dict):
+                    base.update(sc)
             elif cat == BO:
                 base.update(BO_CURATED_DEFAULT)
             cur = s.get("curated")
@@ -808,7 +811,20 @@ BO_ASR_FIXES = [
     [r"\bcustomer\s+care\b", "customer care"],
 ]
 
-IT_CURATED_DEFAULT = {"asr_fixes": IT_ASR_FIXES}
+IT_DOMAIN_RULES = [
+    {"keys": ["detection", "triage"], "terms": ["detect", "triage", "alert", "siem", "monitor", "log"],
+     "actions": [{"item": "Tune detection and alerting for the observed indicators", "owner": "Security Operations", "due_days": 30}]},
+    {"keys": ["containment", "eradication"], "terms": ["contain", "isolate", "eradicate", "revoke", "disable", "quarantine"],
+     "actions": [{"item": "Document and test the containment and eradication playbook", "owner": "Incident Response", "due_days": 30}]},
+    {"keys": ["investigation", "forensics"], "terms": ["investigate", "forensic", "evidence", "timeline", "log"],
+     "actions": [{"item": "Preserve evidence and rebuild a trustworthy timeline", "owner": "Digital Forensics", "due_days": 45}]},
+    {"keys": ["communication", "coordination"], "terms": ["communicate", "notify", "client", "stakeholder", "status"],
+     "actions": [{"item": "Confirm the client notification plan and cadence", "owner": "Communications", "due_days": 14}]},
+    {"keys": ["recovery", "lessons"], "terms": ["recover", "restore", "lesson", "capa", "improve"],
+     "actions": [{"item": "Validate recovery and close the CAPA register", "owner": "IT Operations", "due_days": 60}]},
+]
+
+IT_CURATED_DEFAULT = {"asr_fixes": IT_ASR_FIXES, "domain_rules": IT_DOMAIN_RULES}
 BO_CURATED_DEFAULT = {"asr_fixes": BO_ASR_FIXES}
 
 SCENARIOS = [
@@ -1549,3 +1565,86 @@ SCENARIOS = [
 SCENARIOS.extend(BCP_SCENARIOS)
 
 SCENARIO_DECKS = [_build_deck(s) for s in SCENARIOS]
+
+IT_SCENARIO_CURATED = {
+    'Cyber-Intrusion': {
+        "domain_highlights": {
+            'Detection and Triage': ['Shadow admin accounts were identified and revoked within the first hour'],
+            'Containment and Eradication': ['Logging-disabled events were traced through vendor and domain logs'],
+            'Investigation and Forensics': ['Client finance portals were isolated from the domain before the close window'],
+            'Communication and Coordination': ['The finance-close window needs a pre-agreed isolation plan'],
+            'Recovery and Lessons Learned': ['Disabled-logging events need a dedicated alert, not a post-mortem finding', 'Privileged access review should cover service accounts, not just people'],
+        },
+        "question_facts": [],
+    },
+    'Data Loss': {
+        "domain_highlights": {
+            'Detection and Triage': ['The misconfigured bucket was identified and taken offline the same day'],
+            'Containment and Eradication': ['Access logs were preserved before permissions were changed'],
+            'Investigation and Forensics': ['All clients with data in the bucket were notified with a scope statement'],
+            'Communication and Coordination': ['Notification templates must be ready before an exposure, not after'],
+            'Recovery and Lessons Learned': ['Public-link and permission changes need automated alerting', 'Storage configurations need a central baseline and clear ownership'],
+        },
+        "question_facts": [],
+    },
+    'Ransomware': {
+        "domain_highlights": {
+            'Detection and Triage': ['Systems were disconnected from the network before encryption could spread further'],
+            'Containment and Eradication': ['Backup integrity was proven before any restore decision was made'],
+            'Investigation and Forensics': ['Leadership made an explicit no-pay decision with documented rationale'],
+            'Communication and Coordination': ['Client data-loss windows should be agreed contractually, not discovered during a crisis'],
+            'Recovery and Lessons Learned': ['The backup platform needs separate admin roles — a single admin is a single point of failure', 'Restore-and-replay procedures should be tested with real month-end data'],
+        },
+        "question_facts": [],
+    },
+    'Denial of Service': {
+        "domain_highlights": {
+            'Detection and Triage': ['The DDoS mitigation provider was engaged within the first hour'],
+            'Containment and Eradication': ['Priority portals and APIs were kept online through both waves'],
+            'Investigation and Forensics': ['Clients received a single status page instead of ad-hoc updates'],
+            'Communication and Coordination': ['A 50x spike is survivable only with tested capacity and rate limits'],
+            'Recovery and Lessons Learned': ['Blackhole thresholds and decision authority need to be pre-agreed', 'The CDN-bypass scenario should be load-tested before peak season'],
+        },
+        "question_facts": [],
+    },
+    'Insider Threat': {
+        "domain_highlights": {
+            'Detection and Triage': ["The insider's access was disabled within the hour, before the shift ended"],
+            'Containment and Eradication': ['Evidence was preserved with HR and legal chain of custody'],
+            'Investigation and Forensics': ['The accomplice was identified through monitoring, not luck'],
+            'Communication and Coordination': ['Insider-threat detection needs behavioural baselines, not just rules'],
+            'Recovery and Lessons Learned': ['DLP must cover USB egress, not just email and web', 'Exit and disciplinary processes need a defined evidence flow'],
+        },
+        "question_facts": [],
+    },
+    'Compromised Credentials': {
+        "domain_highlights": {
+            'Detection and Triage': ['All 40 leaked accounts were reset and MFA enforced the same day'],
+            'Containment and Eradication': ['UEBA flagged lateral movement within hours of the alert'],
+            'Investigation and Forensics': ['The test transfer was traced and reversed before any client impact'],
+            'Communication and Coordination': ['Payment-integrity checks should be automated for finance portals'],
+            'Recovery and Lessons Learned': ['Dark-web credential monitoring should be a standing service, not an incident trigger', 'MFA must cover every external access path, including client portals'],
+        },
+        "question_facts": [],
+    },
+    'Cyberattack on CRM System': {
+        "domain_highlights": {
+            'Detection and Triage': ['The shared CRM was isolated before the attacker could move further between silos'],
+            'Containment and Eradication': ['The vulnerable plugin was patched and validated with the vendor'],
+            'Investigation and Forensics': ['Both affected clients were notified with a verified data-exposure statement'],
+            'Communication and Coordination': ['A rebuild-from-clean-backup playbook should exist before it is needed'],
+            'Recovery and Lessons Learned': ['Shared platforms need enforced client data segregation, not trust', 'Plugin vulnerability scanning needs a scheduled cadence'],
+        },
+        "question_facts": [],
+    },
+    'Backup & Recovery DR Test': {
+        "domain_highlights": {
+            'Detection and Triage': ['The corrupt backup was found during a scheduled test, not during a real outage'],
+            'Containment and Eradication': ['The last known-good restore point was confirmed before any destructive action'],
+            'Investigation and Forensics': ['Clients were notified within the contractual window once the RTO was blown'],
+            'Communication and Coordination': ['The 4-hour RTO was never validated under realistic load'],
+            'Recovery and Lessons Learned': ['Backup monitoring fired on success only — failure alerting is now a requirement', 'Restore tests must validate the restore step, not just the backup job'],
+        },
+        "question_facts": [],
+    },
+}
