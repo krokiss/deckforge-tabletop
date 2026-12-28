@@ -1546,9 +1546,15 @@ async function endExercise() {
   // Capture the completion date (when End Exercise is clicked)
   const completedDate = new Date().toISOString().split('T')[0]; // YYYY-MM-DD format
   
-  /* Extract live exercise responses from the presentation iframe before closing */
+  /* Extract live exercise responses from the presentation iframe before closing.
+     The presentation exposes its saved and typed responses directly, so the
+     data is kept even when the Hotwash / After Action log slide was not shown. */
   let liveResponses = null;
   try {
+    const iWin = els.presentFrame.contentWindow;
+    if (iWin && typeof iWin.deckForgeGetLiveResponses === 'function') {
+      liveResponses = iWin.deckForgeGetLiveResponses();
+    } else {
     const iDoc = els.presentFrame.contentDocument;
     if (iDoc) {
       const slides = iDoc.querySelectorAll('.slide');
@@ -1593,6 +1599,7 @@ async function endExercise() {
         }
       });
       liveResponses = { roles, items, participants, participant_roles: participantRoles };
+    }
     }
   } catch { /* cross-origin or iframe gone — continue without live data */ }
   /* Finish the speech queue (last words included), then close the session and keep the notes. */

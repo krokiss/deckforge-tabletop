@@ -882,6 +882,100 @@ INJECT_JS = r"""
     log.innerHTML = html;
   }
 
+  /* ── Snapshot of live responses for the host app's End Exercise action ───
+     Works even when the Hotwash or After Action log slide was never shown.
+     Includes saved responses and text typed in the current form fields. */
+  window.deckForgeGetLiveResponses = function () {
+    var items = [];
+    var rolesText = '';
+    var participantsText = '';
+    var participantRolesSnap = [];
+    slides.forEach(function (s) {
+      var pick = s.querySelector('.role-pick');
+      if (!pick) return;
+      var saved = pick.querySelector('.inj-saved');
+      if (!saved) return;
+      if (saved.dataset.roles) rolesText = saved.dataset.roles;
+      if (saved.dataset.participants) participantsText = saved.dataset.participants;
+      if (saved.dataset.roster) {
+        try {
+          var parsedRoster = JSON.parse(saved.dataset.roster || '[]');
+          if (parsedRoster.length) participantRolesSnap = parsedRoster;
+        } catch (err) {}
+      }
+    });
+    var injMap = {};
+    Object.keys(responses).forEach(function (k) {
+      if (responses[k] != null) injMap[k] = responses[k];
+    });
+    slides.forEach(function (s, si) {
+      if (!s.querySelector('.inj-widget[data-role-inject]')) return;
+      var typed = collectRoleResponses(s);
+      if (!Object.keys(typed).length) return;
+      if (injMap[si] && typeof injMap[si] === 'object') {
+        var merged = {};
+        Object.keys(injMap[si]).forEach(function (r) { merged[r] = injMap[si][r]; });
+        Object.keys(typed).forEach(function (r) { merged[r] = typed[r]; });
+        injMap[si] = merged;
+      } else {
+        injMap[si] = typed;
+      }
+    });
+    Object.keys(injMap).sort(function (a, b) { return +a - +b; }).forEach(function (k) {
+      var s = slides[+k];
+      var title = s ? (s.getAttribute('data-name') || ('Inject ' + (+k + 1))) : ('Inject ' + (+k + 1));
+      var rMap = injMap[k];
+      if (rMap == null) return;
+      items.push({ title: title, body: (typeof rMap === 'object') ? JSON.stringify(rMap) : String(rMap) });
+    });
+    var decMap = {};
+    Object.keys(decResponses).forEach(function (k) {
+      if (decResponses[k] != null) decMap[k] = decResponses[k];
+    });
+    slides.forEach(function (s, si) {
+      var dw = s.querySelector('.dec-widget');
+      if (!dw) return;
+      var typedDec = collectDecRoleResponses(dw);
+      if (!Object.keys(typedDec).length) return;
+      var cur = (decMap[si] && typeof decMap[si] === 'object') ? decMap[si] : {};
+      var mergedDec = {};
+      Object.keys(cur).forEach(function (q) { mergedDec[q] = cur[q]; });
+      Object.keys(typedDec).forEach(function (q) {
+        mergedDec[q] = {};
+        if (cur[q] && typeof cur[q] === 'object') {
+          Object.keys(cur[q]).forEach(function (r) { mergedDec[q][r] = cur[q][r]; });
+        }
+        Object.keys(typedDec[q]).forEach(function (r) { mergedDec[q][r] = typedDec[q][r]; });
+      });
+      decMap[si] = mergedDec;
+    });
+    Object.keys(decMap).sort(function (a, b) { return +a - +b; }).forEach(function (k) {
+      var s = slides[+k];
+      var title = s ? (s.getAttribute('data-name') || ('Decision ' + (+k + 1))) : ('Decision ' + (+k + 1));
+      var ans = decMap[k];
+      if (ans == null) return;
+      var firstVal = ans[Object.keys(ans)[0]];
+      if (firstVal && typeof firstVal === 'object') {
+        var roleMap = {};
+        Object.keys(ans).sort(function (a, b) { return +a - +b; }).forEach(function (qi) {
+          var qAns = ans[qi];
+          Object.keys(qAns).forEach(function (role) {
+            var line = 'Q' + (+qi + 1) + ': ' + qAns[role];
+            roleMap[role] = roleMap[role] ? (roleMap[role] + '\n' + line) : line;
+          });
+        });
+        items.push({ title: title, body: JSON.stringify(roleMap) });
+      } else {
+        var text = Object.keys(ans).sort().map(function (qi) {
+          return 'Q' + (+qi + 1) + ': ' + ans[qi];
+        }).join('\n\n');
+        items.push({ title: title, body: text });
+      }
+    });
+    return { roles: rolesText, items: items, participants: participantsText,
+             participant_roles: participantRolesSnap };
+  };
+
   /* ── Main render dispatcher ──────────────────────────────────────────── */
   function renderSlide(idx) {
     var slide = slides[idx];
