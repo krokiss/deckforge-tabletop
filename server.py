@@ -1440,8 +1440,9 @@ def build_afteraction(name, slides, live_responses=None, completed_date=None, in
         v = data.get(key) or []
         return v if isinstance(v, list) else []
 
-    # Local analysis of the spoken phrases: executive summary, response
-    # analysis and scoring. None when the exercise has no transcript.
+    # Local analysis of the spoken phrases and written role responses:
+    # executive summary, response analysis and scoring. None when the
+    # exercise has neither a transcript nor a written response.
     talk = analyzer.analyze(transcript, live_responses, rows("capability"))
 
     def esc(v):
@@ -1565,11 +1566,11 @@ def build_afteraction(name, slides, live_responses=None, completed_date=None, in
         exec_inner += ("<h3>Exercise discussion &amp; participant responses</h3>"
                        + resp_html)
     if talk:
-        exec_inner += ("<h3>Executive summary of the transcription</h3>"
+        exec_inner += ("<h3>Executive summary of the exercise evidence</h3>"
                        + "<p>%s</p>" % esc(talk["summary_paragraph"])
                        + bullets(talk["summary_bullets"]))
         if talk.get("analysis_bullets"):
-            exec_inner += ("<h3>Analysis of responses from the transcription</h3>"
+            exec_inner += ("<h3>Analysis of responses from the transcript and written answers</h3>"
                            + bullets(talk["analysis_bullets"]))
     if not exec_inner:
         exec_inner = ("<p>Exercise findings are summarised from the exercise transcript, "
@@ -1597,9 +1598,9 @@ def build_afteraction(name, slides, live_responses=None, completed_date=None, in
                   [{"score": computed["score"], "rating": computed["rating"],
                     "risk": computed["risk"], "priority": computed["priority"]}])
             + bullets(computed.get("basis") or [])
-            + "<p class='aar-note'>Scoring is derived from the exercise transcription by local "
-              "word analysis; it is not a certification opinion. The full notes and transcription "
-              "are kept in the separate notes file.</p>"))
+            + "<p class='aar-note'>Scoring is derived from the exercise transcript and written "
+              "responses by local word analysis; it is not a certification opinion. The full notes "
+              "and transcription are kept in the separate notes file.</p>"))
     elif any(score.get(k) for k in ("score", "rating", "risk", "priority")):
         parts.append(section(
             "Readiness Score",
@@ -1757,7 +1758,7 @@ def build_afteraction(name, slides, live_responses=None, completed_date=None, in
         if talk and talk.get("capability"):
             cap_rows = talk["capability"]
             cap_note = ("<p class='aar-note'>Scores and assessments are derived from the "
-                        "exercise transcription by local word analysis.</p>")
+                        "exercise transcript and written responses by local word analysis.</p>")
         parts.append(section("Executive Capability Assessment",
                              table(("Capability Domain", "Score", "Executive Assessment"),
                                    ("domain", "score", "assessment"), cap_rows) + cap_note))

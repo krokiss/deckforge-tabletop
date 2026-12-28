@@ -219,9 +219,52 @@ def _analyze_responses(lines, live_responses, hits):
             "missing": missing, "missing_titles": missing_titles, "items": items}
 
 
-def _capability_rows(rows, lines, hits):
+def _evidence_item_count(spoken, pairs):
+    return len(spoken) + len(pairs)
+
+
+def _thin_cap(items):
+    """Highest score level allowed when few evidence items exist."""
+    if items < 2:
+        return 2
+    if items < 6:
+        return 3
+    if items < 10:
+        return 4
+    return 5
+
+
+def _dedupe_pairs(pairs):
+    """Drop repeated written answers (same text on several slides)."""
+    out, seen = [], set()
+    for title, role, text in pairs:
+        key = clean(text).lower()
+        if key in seen:
+            continue
+        seen.add(key)
+        out.append((title, role, text))
+    return out
+
+
+_LEVEL_MAX_POINTS = {1: 27, 2: 49, 3: 71, 4: 89, 5: 100}
+
+
+def _written_strength(text, spoken_lines):
+    """How much one written answer adds as evidence (0..1)."""
+    low = (text or "").lower()
+    if any(w in low for _, words in TOPICS for w in words):
+        return 1.0
+    words = [w for w in re.findall(r"[a-z]{5,}", low) if w not in _STOP]
+    for line in spoken_lines:
+        line_low = line.lower()
+        if any(w in line_low for w in set(words)):
+            return 0.5
+    return 0.25 if len(low.split()) >= 4 else 0.0
+
+
+def _capability_rows(rows, evidence_lines, hits, cap_level):
     out = []
-    n = max(1, len(lines))
+    n = max(1, len(evidence_lines))
     for r in (rows or []):
         if not isinstance(r, dict):
             continue
@@ -235,106 +278,144 @@ def _capability_rows(rows, lines, hits):
         ratio = count / n
         if count == 0:
             level = 1
-        elif ratio >= 0.4 or count >= 8:
-            level = 5
-        elif ratio >= 0.25 or count >= 5:
-            level = 4
-        elif ratio >= 0.12 or count >= 2:
-            level = 3
-        else:
+        elif count == 1:
             level = 2
-        parts = ["From the transcription: %d related phrase%s on %s."
+        elif count == 2:
+            level = 3
+        elif count <= 4:
+            level = 4 if (n >= 6 and ratio >= 0.2) else 3
+        else:
+            level = 5 if (n >= 8 and ratio >= 0.3) else 4
+        capped = min(level, cap_level)
+        parts = ["From the transcript and written responses: %d related item%s on %s."
                  % (count, "" if count == 1 else "s",
                     _join(matched) if matched else "the exercise topics")]
         if count == 0:
-            parts.append("No spoken evidence was found for this area.")
+            parts.append("No evidence was found in the transcript or written responses for this area.")
         else:
-            gaps = [lines[i] for i in ids
-                    if any(f in lines[i].lower() for f in _FOLLOW_UP)
-                    or lines[i].strip().endswith("?")]
+            gaps = [evidence_lines[i] for i in ids
+                    if any(f in evidence_lines[i].lower() for f in _FOLLOW_UP)
+                    or evidence_lines[i].strip().endswith("?")]
             if gaps:
-                parts.append("Open or gap points heard in this area: %d." % len(gaps))
+                parts.append("Open or gap points in this area: %d." % len(gaps))
+        if capped < level:
+            parts.append("Evidence is limited (%d item%s in total), so the score is capped at %d / 5."
+                         % (len(evidence_lines), "" if len(evidence_lines) == 1 else "s", capped))
         out.append({"domain": domain or "Capability",
-                    "score": "%d / 5" % level,
+                    "score": "%d / 5" % capped,
                     "assessment": " ".join(parts)})
     return out
 
 
 def analyze(transcript, live_responses=None, capability_rows=None):
-    """Analyze the spoken phrases. Returns None when there is no transcript."""
+    """Analyze the spoken phrases plus the written role responses.
+
+    Returns None only when there is neither a transcript nor a written response.
+    """
     lines = normalize_transcript(transcript)
-    if not lines:
+    all_pairs = _response_pairs(live_responses)
+    pairs = _dedupe_pairs(all_pairs)
+    if not lines and not pairs:
         return None
 
-    hits = _topic_hits(lines)
+    evidence = lines + [text for _, _, text in pairs]
+    items = len(evidence)
+    cap_level = _thin_cap(items)
+    if not pairs:
+        # Without written role responses the evidence cannot reach the top level.
+        cap_level = min(cap_level, 4)
+    hits = _topic_hits(evidence)
     themes = sorted(((n, len(ids)) for n, ids in hits.items()),
                     key=lambda kv: (-kv[1], kv[0]))
     covered = [n for n, c in themes if c > 0]
     missing = [n for n, c in themes if c == 0]
     thin = [n for n, c in themes if c == 1]
     strong = [n for n, c in themes if c >= 2]
-    questions = _open_questions(lines)
-    follow = _follow_up_lines(lines)
-    responses = _analyze_responses(lines, live_responses, hits)
-    points = _pick_points(lines, hits)
+    questions = _open_questions(evidence)
+    follow = _follow_up_lines(evidence)
+    spoken_hits = _topic_hits(lines)
+    responses = _analyze_responses(lines, live_responses, spoken_hits)
+    points = _pick_points(evidence, hits)
 
     # -- executive summary ---------------------------------------------------
-    bits = ["The transcription holds %d spoken phrase%s."
-            % (len(lines), "" if len(lines) == 1 else "s")]
+    if lines and pairs:
+        bits = ["The exercise evidence holds %d spoken phrase%s and %d written response%s."
+                % (len(lines), "" if len(lines) == 1 else "s",
+                   len(pairs), "" if len(pairs) == 1 else "s")]
+    elif lines:
+        bits = ["The transcription holds %d spoken phrase%s; no written responses were recorded."
+                % (len(lines), "" if len(lines) == 1 else "s")]
+    else:
+        bits = ["No spoken transcript was recorded; the assessment uses %d written response%s."
+                % (len(pairs), "" if len(pairs) == 1 else "s")]
     if covered:
-        bits.append("The talk covered %d of %d response areas."
+        bits.append("The evidence covered %d of %d response areas."
                     % (len(covered), len(TOPICS)))
     else:
-        bits.append("The talk did not match the standard response areas.")
+        bits.append("The evidence did not match the standard response areas.")
     if strong:
         bits.append("The strongest areas were %s."
                     % _join("%s (%d)" % (n, c) for n, c in themes if c >= 2))
     if missing:
-        bits.append("No spoken evidence was found for %s." % _join(missing))
+        bits.append("No evidence was found for %s." % _join(missing))
     if questions:
-        bits.append("%d open question%s heard." % (len(questions),
+        bits.append("%d open question%s found." % (len(questions),
                                                   "" if len(questions) == 1 else "s"))
     if follow:
-        bits.append("%d gap or follow-up phrase%s heard."
+        bits.append("%d gap or follow-up phrase%s found."
                     % (len(follow), "" if len(follow) == 1 else "s"))
     paragraph = " ".join(bits)
 
     # -- analysis of the recorded responses against the talk ----------------
     analysis_bullets = []
-    if responses["total"]:
-        analysis_bullets.append(
-            "Recorded responses linked to the talk: %d of %d."
-            % (responses["supported"], responses["total"]))
-        if responses["missing_titles"]:
+    written_matched = sum(1 for _, _, text in pairs if _written_strength(text, lines) >= 1.0)
+    if lines:
+        if responses["total"]:
             analysis_bullets.append(
-                "Recorded responses with no matching talk found: %s."
-                % _join(responses["missing_titles"][:5]))
+                "Recorded responses linked to the talk: %d of %d."
+                % (responses["supported"], responses["total"]))
+            if responses["missing_titles"]:
+                analysis_bullets.append(
+                    "Recorded responses with no matching talk found: %s."
+                    % _join(responses["missing_titles"][:5]))
+        else:
+            analysis_bullets.append("No written responses were recorded; the analysis uses the talk only.")
     else:
-        analysis_bullets.append("No written responses were recorded; the analysis uses the talk only.")
+        analysis_bullets.append(
+            "No spoken transcript was recorded; the analysis uses %d written response%s."
+            % (len(pairs), "" if len(pairs) == 1 else "s"))
+    if pairs:
+        analysis_bullets.append(
+            "Distinct written responses matching a response area: %d of %d." % (written_matched, len(pairs)))
     if strong:
-        analysis_bullets.append("Areas supported by the talk: %s."
+        analysis_bullets.append("Areas supported by the evidence: %s."
                                 % _join("%s (%d)" % (n, c) for n, c in themes if c >= 2))
     if thin:
-        analysis_bullets.append("Areas with only one spoken phrase: %s." % _join(thin))
+        analysis_bullets.append("Areas with only one evidence item: %s." % _join(thin))
     if missing:
-        analysis_bullets.append("Areas with no spoken evidence: %s." % _join(missing))
+        analysis_bullets.append("Areas with no evidence: %s." % _join(missing))
     if questions:
-        analysis_bullets.append("Open questions heard: %d." % len(questions))
+        analysis_bullets.append("Open questions found: %d." % len(questions))
     if follow:
-        analysis_bullets.append("Gap or follow-up points heard: %d." % len(follow))
+        analysis_bullets.append("Gap or follow-up points found: %d." % len(follow))
 
     # -- readiness score -----------------------------------------------------
     covered_n = len(covered)
     solid_n = len(strong)
     topic_pts = 35.0 * covered_n / len(TOPICS) + 10.0 * solid_n / len(TOPICS)
-    if responses["total"]:
-        resp_pts = 25.0 * responses["supported"] / responses["total"]
+    if pairs:
+        strength = sum(_written_strength(text, lines) for _, _, text in pairs)
+        resp_pts = 25.0 * strength / len(pairs)
     else:
         resp_pts = 12.5          # no written answers: neutral share
     roles = _roles_list(live_responses)
-    part_pts = 5.0 * min(1.0, len(roles) / 3.0) + (5.0 if responses["total"] else 0.0)
-    quality_pts = (10.0 * (1.0 - min(1.0, len(questions) / 6.0))
-                   + 10.0 * (1.0 - min(1.0, len(follow) / 6.0)))
+    part_pts = 5.0 * min(1.0, len(roles) / 3.0) + (5.0 if pairs else 0.0)
+    if lines:
+        quality_pts = (10.0 * (1.0 - min(1.0, len(questions) / 6.0))
+                       + 10.0 * (1.0 - min(1.0, len(follow) / 6.0)))
+    else:
+        quality_pts = 10.0       # no talk: no claim about open questions
+    # Readiness points use written responses and the transcript together.
     pts = int(round(min(100.0, topic_pts + resp_pts + part_pts + quality_pts)))
     if pts >= 90:
         level = 5
@@ -346,23 +427,38 @@ def analyze(transcript, live_responses=None, capability_rows=None):
         level = 2
     else:
         level = 1
+    raw_level = level
+    capped_level = min(level, cap_level)
+    was_capped = capped_level < raw_level
+    if was_capped:
+        pts = min(pts, _LEVEL_MAX_POINTS[capped_level])
+        level = capped_level
     rating, risk, priority = _LEVELS[level]
     basis = [
-        "Response areas covered in the talk: %d of %d." % (covered_n, len(TOPICS)),
-        ("Recorded responses linked to the talk: %d of %d."
-         % (responses["supported"], responses["total"]))
-        if responses["total"] else
-        "No written responses were recorded; the score uses the talk only.",
-        "Open questions heard: %d. Gap or follow-up phrases heard: %d."
+        "Evidence used: %d spoken phrase%s and %d written response%s."
+        % (len(lines), "" if len(lines) == 1 else "s",
+           len(pairs), "" if len(pairs) == 1 else "s"),
+        "Response areas covered in the evidence: %d of %d." % (covered_n, len(TOPICS)),
+        (        "Distinct written responses matching a response area: %d of %d."
+         % (written_matched, len(pairs)))
+        if pairs else
+        "No written responses were recorded; the score uses the transcript only.",
+        "Open questions found: %d. Gap or follow-up phrases found: %d."
         % (len(questions), len(follow)),
         "Participating roles recorded: %d." % len(roles),
         "Local score points: %d of 100." % pts,
     ]
+    if was_capped:
+        why = "thin" if items < 10 else "limited"
+        basis.append("Evidence is %s (%d item%s in total), so the score is capped at level %d."
+                     % (why, items, "" if items == 1 else "s", capped_level))
     score = {"score": "%d / 5" % level, "rating": rating, "risk": risk,
              "priority": priority, "points": pts, "basis": basis}
 
     return {
         "line_count": len(lines),
+        "written_count": len(pairs),
+        "evidence_count": items,
         "themes": themes,
         "covered": covered,
         "missing": missing,
@@ -375,7 +471,7 @@ def analyze(transcript, live_responses=None, capability_rows=None):
         "responses": responses,
         "analysis_bullets": analysis_bullets,
         "score": score,
-        "capability": _capability_rows(capability_rows, lines, hits),
+        "capability": _capability_rows(capability_rows, evidence, hits, cap_level),
     }
 
 
