@@ -450,10 +450,12 @@ def _domain_rule(domain, rules=None):
     return None, None
 
 
-def _capability_rows(rows, evidence_lines, hits, cap_level, segments=None, speech_text="", curated=None):
+def _capability_rows(rows, evidence_lines, hits, cap_level, segments=None, speech_text="", curated=None,
+                     scenario_highlights=None):
     out = []
     n = max(1, len(evidence_lines))
-    for r in (rows or []):
+    sh = list(scenario_highlights or [])
+    for i, r in (enumerate(rows or [])):
         if not isinstance(r, dict):
             continue
         domain = clean(r.get("domain"))
@@ -506,6 +508,8 @@ def _capability_rows(rows, evidence_lines, hits, cap_level, segments=None, speec
                 if key.lower() in low_domain or low_domain in key.lower():
                     fact_sentences = list(sents or [])
                     break
+        if not fact_sentences and sh:
+            fact_sentences = [sh[i % len(sh)]]
         highlight = ""
         if fact_sentences:
             highlight = _trim_sentence(" ".join(fact_sentences), 300)
@@ -622,7 +626,8 @@ def draft_question_facts(slides, transcript, curated=None):
     return out
 
 
-def analyze(transcript, live_responses=None, capability_rows=None, curated=None):
+def analyze(transcript, live_responses=None, capability_rows=None, curated=None,
+           scenario_highlights=None):
     """Analyze the spoken phrases plus the written role responses.
 
     Returns None only when there is neither a transcript nor a written response.
@@ -791,7 +796,8 @@ def analyze(transcript, live_responses=None, capability_rows=None, curated=None)
     score = {"score": "%d / 5" % level, "rating": rating, "risk": risk,
              "priority": priority, "points": pts, "basis": basis}
     capability = _capability_rows(capability_rows, evidence, hits, cap_level, segments,
-                                  " ".join(lines), curated=curated)
+                                  " ".join(lines), curated=curated,
+                                  scenario_highlights=scenario_highlights)
     capa = _derived_capa(capability, curated=curated)
     # Clean transcript summary bullets come from the domain highlights.
     clean_bullets = []

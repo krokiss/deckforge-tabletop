@@ -253,5 +253,48 @@ class SpeechCleanup(unittest.TestCase):
             self.assertTrue(cur.get("asr_fixes"))
 
 
+class ScenarioHighlightFallback(unittest.TestCase):
+    """Uncurated scenarios fall back to their own highlights and lessons."""
+
+    def test_fallback_uses_scenario_highlights(self):
+        import scenarios as _scn
+        import analyzer
+        sc = next(s for s in _scn.SCENARIOS
+                  if str(s.get("title") or "").startswith("Cyber-Intrusion"))
+        deck = _scn._build_deck(sc)
+        aa = [sl for sl in deck["slides"]
+              if str(sl.get("name", "")).startswith("After Action Executive")][0]
+        cap_rows = aa["data"].get("capability") or []
+        sh = list(aa["data"].get("highlights") or []) + list(aa["data"].get("lessons") or [])
+        talk = analyzer.analyze(
+            ["The team discussed the incident and response."], None, cap_rows,
+            curated=None, scenario_highlights=sh)
+        self.assertIsNotNone(talk)
+        for c in talk["capability"]:
+            self.assertIn(c["highlight"], sh)
+        self.assertTrue(talk["summary_bullets"])
+        for b in talk["summary_bullets"]:
+            self.assertIn(b, sh)
+
+    def test_no_fallback_without_highlights(self):
+        import scenarios as _scn
+        import analyzer
+        sc = next(s for s in _scn.SCENARIOS
+                  if str(s.get("title") or "").startswith("Cyber-Intrusion"))
+        deck = _scn._build_deck(sc)
+        aa = [sl for sl in deck["slides"]
+              if str(sl.get("name", "")).startswith("After Action Executive")][0]
+        cap_rows = aa["data"].get("capability") or []
+        talk = analyzer.analyze(
+            ["The team discussed the incident and response."], None, cap_rows,
+            curated=None, scenario_highlights=None)
+        self.assertIsNotNone(talk)
+        # Without curated or scenario highlights, highlights come from spoken
+        # segments or the generic fallback; none of the scenario highlights.
+        sh = list(aa["data"].get("highlights") or [])
+        for c in talk["capability"]:
+            self.assertNotIn(c["highlight"], sh)
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

@@ -1563,7 +1563,11 @@ def build_afteraction(name, slides, live_responses=None, completed_date=None, in
         _curated = _scn.curated_for_scenario(_scenario_title)
     except Exception:
         _curated = None
-    talk = analyzer.analyze(transcript, live_responses, rows("capability"), curated=_curated)
+    _scenario_highlights = []
+    if isinstance(data, dict):
+        _scenario_highlights = list(data.get("highlights") or []) + list(data.get("lessons") or [])
+    talk = analyzer.analyze(transcript, live_responses, rows("capability"), curated=_curated,
+                           scenario_highlights=_scenario_highlights)
 
     def esc(v):
         return _html.escape("" if v is None else str(v))
