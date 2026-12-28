@@ -568,6 +568,60 @@ def _derived_capa(capability, curated=None):
     return rows
 
 
+def draft_question_facts(slides, transcript, curated=None):
+    """Draft curated question_facts entries from a transcript.
+
+    Matches each slide question to the spoken sentences that answer it and
+    returns a list of draft entries (all/any/speech/text) for the scenario's
+    curated data. Authors should review and refine the drafts.
+    """
+    asr_fixes = _asr_fixes_from_curated(curated)
+    segments = _segments(transcript, asr_fixes=asr_fixes)
+    questions = slide_questions(slides)
+    seg_stems = [_line_stems(seg) for seg in segments]
+    out = []
+    for q in questions:
+        kws = q.get("keywords") or []
+        matches = []
+        for li, seg in enumerate(segments):
+            if seg.strip().endswith("?") or _is_filler_line(seg):
+                continue
+            if len(seg.split()) < 3:
+                continue
+            hits = sum(1 for kw in kws if _kw_hit(kw, seg_stems[li]))
+            need = 2 if len(kws) >= 3 else 1
+            if kws and hits < need:
+                continue
+            matches.append((hits, li, seg))
+        matches.sort(key=lambda m: (-m[0], m[1]))
+        chosen = []
+        seen = []
+        for hits, li, seg in matches:
+            key = set(_bit_key(seg).split())
+            if any(len(key & old) / max(1, len(key | old)) >= 0.6 for old in seen):
+                continue
+            seen.append(key)
+            chosen.append(seg)
+            if len(chosen) >= 2:
+                break
+        speech_terms = []
+        for seg in chosen:
+            for w in re.findall(r"[a-z]{4,}", seg.lower()):
+                if w not in speech_terms and w not in _Q_STOP:
+                    speech_terms.append(w)
+        speech_terms = speech_terms[:6]
+        any_terms = list(kws[:3]) if kws else []
+        text = " ".join(_trim_sentence(seg, 200) for seg in chosen)
+        out.append({
+            "question": q.get("label"),
+            "all": [],
+            "any": any_terms,
+            "speech": speech_terms,
+            "text": text if text else "TODO: write summary",
+        })
+    return out
+
+
 def analyze(transcript, live_responses=None, capability_rows=None, curated=None):
     """Analyze the spoken phrases plus the written role responses.
 
