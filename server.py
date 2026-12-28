@@ -6,6 +6,7 @@ Options:  --port 9000   --host 0.0.0.0
 """
 
 import argparse
+import datetime
 import hmac
 import html as _html
 import http.cookies as _cookies
@@ -1365,6 +1366,29 @@ def _discussion_takeaways(live_responses, max_points=6, per_role=150, max_roles=
 
 
 
+def _capa_deadline(base_date, target="", due=""):
+    """Concrete deadline date for a CAPA row, counted from the exercise date."""
+    try:
+        base = datetime.date.fromisoformat(str(base_date or "").strip()[:10])
+    except (ValueError, TypeError):
+        base = datetime.date.today()
+    text = (str(due or "") + " " + str(target or "")).lower()
+    if "working day" in text:
+        days, count, cur = 5, 0, base
+        while count < days:
+            cur += datetime.timedelta(days=1)
+            if cur.weekday() < 5:
+                count += 1
+        return cur.isoformat()
+    if "quarter" in text:
+        return (base + datetime.timedelta(days=90)).isoformat()
+    nums = [int(n) for n in re.findall(r"\d+", text)]
+    offset = max(nums) if nums else 30
+    if offset <= 0:
+        offset = 30
+    return (base + datetime.timedelta(days=offset)).isoformat()
+
+
 def build_afteraction(name, slides, live_responses=None, completed_date=None, injects=None, transcript=None):
     """Word-ready After-Action Report & Executive Summary built from the deck's
     summary slide data, formatted to the SEC-POL-033 report procedure:
@@ -1746,23 +1770,37 @@ def build_afteraction(name, slides, live_responses=None, completed_date=None, in
 
     capa = rows("capa")
     if capa and listed_roles:
-        capa = [dict(r, owner=map_owner(r.get("owner"), listed_roles))
+        fallback_owner = ("Program Manager" if "Program Manager" in listed_roles
+                          else listed_roles[0])
+        fixed = []
+        for r in capa:
+            if not isinstance(r, dict):
+                fixed.append(r)
+                continue
+            owner = map_owner(r.get("owner"), listed_roles)
+            if not str(owner or "").strip() or str(owner).strip() in ("\u2014", "-", "\u2013"):
+                owner = fallback_owner
+            fixed.append(dict(r, owner=owner,
+                              deadline=_capa_deadline(ex_date, r.get("target"), r.get("due"))))
+        capa = fixed
+    elif capa:
+        capa = [dict(r, deadline=_capa_deadline(ex_date, r.get("target"), r.get("due")))
                 if isinstance(r, dict) else r for r in capa]
     if capa:
         if any(isinstance(r, dict) and r.get("target") for r in capa):
-            capa_html = table(("Action", "Target", "Owner", "Framework Focus", "Evidence / Success Metric"),
-                              ("item", "target", "owner", "framework_focus", "evidence"), capa)
+            capa_html = table(("Action", "Owner", "Target", "Deadline", "Framework Focus", "Evidence / Success Metric"),
+                              ("item", "owner", "target", "deadline", "framework_focus", "evidence"), capa)
         else:
-            capa_html = table(("Action", "Type", "Owner", "Due"),
-                              ("item", "type", "owner", "due"), capa)
+            capa_html = table(("Action", "Type", "Owner", "Deadline", "Due"),
+                              ("item", "type", "owner", "deadline", "due"), capa)
     else:
         capa_html = ("<p class='aar-note'>No corrective or preventive actions were recorded in "
-                     "this deck — assign each action an owner and a defined remediation timeline "
+                     "this deck — assign each action an owner and a deadline "
                      "before issuing the report.</p>")
     parts.append(section("Executive Action Plan (CAPA) (§10.5.11)",
                          capa_html
-                         + "<p class='aar-note'>Every action carries an owner and a defined "
-                           "remediation timeline; closure is tracked and validated for "
+                         + "<p class='aar-note'>Every action carries an owner and a deadline "
+                           "counted from the exercise date; closure is tracked and validated for "
                            "effectiveness (SEC-POL-033 §10.5.11, §15).</p>"))
 
     if rows("roadmap"):
