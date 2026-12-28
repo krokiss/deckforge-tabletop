@@ -485,7 +485,18 @@ def curated_for_scenario(title):
         pass
     for s in (SCENARIOS or []):
         if str(s.get("title") or "").strip() == t:
-            return s.get("curated")
+            cat = s.get("category")
+            base = {}
+            if cat == IT:
+                base.update(IT_CURATED_DEFAULT)
+            elif cat == BO:
+                base.update(BO_CURATED_DEFAULT)
+            cur = s.get("curated")
+            if isinstance(cur, dict):
+                merged = dict(base)
+                merged.update(cur)
+                return merged
+            return base if base else None
     return None
 
 
@@ -769,6 +780,36 @@ def _build_deck(s):
                  "cat": s["category"], "diff": s["difficulty"]},
     }
 
+
+# --------------------------------------------------------------------------- #
+# ASR fix sets for non-BCP scenarios. These are merged into curated data so
+# non-BCP transcripts get the same speech cleanup as BCP transcripts.
+# --------------------------------------------------------------------------- #
+IT_ASR_FIXES = [
+    [r"\bsiem\b", "SIEM"],
+    [r"\bpam\b", "PAM"],
+    [r"\bmfa\b", "MFA"],
+    [r"\bedr\b", "EDR"],
+    [r"\bdlp\b", "DLP"],
+    [r"\bsso\b", "SSO"],
+    [r"\bvpn\b", "VPN"],
+    [r"\bad\b", "AD"],
+    [r"\bactive\s+directry\b", "Active Directory"],
+    [r"\bphishin\b", "phishing"],
+]
+
+BO_ASR_FIXES = [
+    [r"\bwfm\b", "WFM"],
+    [r"\bsla\b", "SLA"],
+    [r"\bivr\b", "IVR"],
+    [r"\bacd\b", "ACD"],
+    [r"\bqa\b", "QA"],
+    [r"\bcall\s+centre\b", "call centre"],
+    [r"\bcustomer\s+care\b", "customer care"],
+]
+
+IT_CURATED_DEFAULT = {"asr_fixes": IT_ASR_FIXES}
+BO_CURATED_DEFAULT = {"asr_fixes": BO_ASR_FIXES}
 
 SCENARIOS = [
     # ------------------------- INFORMATION TECHNOLOGY ------------------------- #

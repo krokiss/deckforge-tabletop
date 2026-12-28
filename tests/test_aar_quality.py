@@ -205,5 +205,53 @@ class AllScenarios(unittest.TestCase):
                     self.assertIn(_html.escape(str(a.get("item") or "")), full)
 
 
+class SpeechCleanup(unittest.TestCase):
+    """ASR fix sets clean speech for each scenario family."""
+
+    def test_bcp_fixes_clean_speech(self):
+        import bcp
+        cases = {
+            "church white": "Church & Dwight",
+            "cx one": "CXOne",
+            "nina site": "Neenah site",
+        }
+        for raw, expected in cases.items():
+            out = analyzer._clean_speech(raw, asr_fixes=bcp.BCP_ASR_FIXES)
+            self.assertIn(expected, out, msg="%s -> %s" % (raw, out))
+
+    def test_it_fixes_clean_speech(self):
+        import scenarios as _scn
+        fixes = _scn.IT_ASR_FIXES
+        cases = {
+            "siem": "SIEM",
+            "pam": "PAM",
+            "mfa": "MFA",
+            "vpn": "VPN",
+        }
+        for raw, expected in cases.items():
+            out = analyzer._clean_speech(raw, asr_fixes=fixes)
+            self.assertIn(expected, out, msg="%s -> %s" % (raw, out))
+
+    def test_bo_fixes_clean_speech(self):
+        import scenarios as _scn
+        fixes = _scn.BO_ASR_FIXES
+        cases = {
+            "wfm": "WFM",
+            "sla": "SLA",
+            "ivr": "IVR",
+            "acd": "ACD",
+        }
+        for raw, expected in cases.items():
+            out = analyzer._clean_speech(raw, asr_fixes=fixes)
+            self.assertIn(expected, out, msg="%s -> %s" % (raw, out))
+
+    def test_curated_asr_fixes_resolve_for_it_and_bo(self):
+        import scenarios as _scn
+        for title in ("Cyber-Intrusion", "Vishing Attack"):
+            cur = _scn.curated_for_scenario(title)
+            self.assertIsNotNone(cur)
+            self.assertTrue(cur.get("asr_fixes"))
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
