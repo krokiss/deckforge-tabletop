@@ -185,9 +185,18 @@ class Store:
 
     # Completed exercises -- one JSON file per run in data/history/ (never in
     # decks.json, so history does not bloat the deck file or its deploys).
-    def list_completed_exercises(self):
+    # Test runs (run_type == "test" / is_test true) are kept on disk so they can
+    # be identified and removed, but they never appear in the history listing.
+    @staticmethod
+    def _is_test_entry(ex):
+        return bool(ex.get("is_test")) or str(ex.get("run_type") or "").lower() == "test"
+
+    def list_completed_exercises(self, include_test=False):
         with _lock:
-            return _read_history()
+            items = _read_history()
+            if include_test:
+                return items
+            return [e for e in items if not self._is_test_entry(e)]
 
     def add_completed_exercise(self, exercise_data):
         with _lock:

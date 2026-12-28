@@ -36,7 +36,7 @@ const IDS = ['deck-name', 'deck-list', 'btn-new', 'search', 'btn-help', 'btn-hel
   'btn-empty-new', 'btn-empty-sample', 'empty-decks', 'editor-pane', 'right-pane',
   'btn-import', 'file-import', 'deck-menu', 'btn-preview-mode', 'btn-fill-mode',
   'fill-wrap', 'preview-fill', 'btn-insert-slide', 'slide-strip', 'slide-menu',
-  'btn-present', 'present-overlay', 'present-frame', 'btn-exit-present', 'btn-end-exercise', 'deck-bar', 'slide-count',
+  'btn-present', 'present-overlay', 'present-frame', 'btn-exit-present', 'btn-end-exercise', 'chk-test-run', 'deck-bar', 'slide-count',
   'btn-simulations', 'btn-dashboard', 'btn-decks', 'scenario-lib', 'scenario-cats', 'btn-add-inject'];
 for (const id of IDS) els[id.replace(/-([a-z])/g, (_, c) => c.toUpperCase())] = document.getElementById(id);
 
@@ -1455,6 +1455,7 @@ async function openPresent() {
     return;
   }
   state.transcript = [];
+  if (els.chkTestRun) els.chkTestRun.checked = false;  /* every run starts as a real run */
   try {
     const html = await api('/api/export', {
       method: 'POST',
@@ -1519,10 +1520,28 @@ function downloadTextFile(filename, text, mime) {
   URL.revokeObjectURL(url);
 }
 
+/* A run is a test run when the user ticks "Test run", the page was opened with
+   ?test=1, or the browser is driven by automation (navigator.webdriver). */
+function _isTestRun() {
+  if (els.chkTestRun && els.chkTestRun.checked) return true;
+  try { if (navigator.webdriver === true) return true; } catch { /* ignore */ }
+  try { if (new URLSearchParams(location.search).get('test') === '1') return true; } catch { /* ignore */ }
+  return false;
+}
+
+function _isTestExercise(ex) {
+  return !!(ex && (ex.is_test === true || ex.isTest === true ||
+    String(ex.run_type || ex.runType || '').toLowerCase() === 'test'));
+}
+
 /* End Exercise — close presentation + download After-Action Report */
 async function endExercise() {
   if (els.presentOverlay.hidden) return;
-  if (!confirm('End this exercise?\n\nThe After-Action Report (Word) will download automatically.')) return;
+  const isTestRun = _isTestRun();
+  const endMsg = isTestRun
+    ? 'End this TEST exercise?\n\nThe After-Action Report (Word) will download automatically. It is not kept in history.'
+    : 'End this exercise?\n\nThe After-Action Report (Word) will download automatically.';
+  if (!confirm(endMsg)) return;
   
   // Capture the completion date (when End Exercise is clicked)
   const completedDate = new Date().toISOString().split('T')[0]; // YYYY-MM-DD format
@@ -1599,27 +1618,33 @@ async function endExercise() {
     transcript: state.transcript.slice(),
     notes: notesText,
     category: _ceCatKey({ category: (state.meta && state.meta.cat) || (full.meta && full.meta.cat) || '', name: full.name || state.name }),
+    runType: isTestRun ? 'test' : 'real',
   };
   try {
     const result = await api('/api/completed-exercises', {
       method: 'POST',
       body: JSON.stringify(cePayload),
     });
-    /* Also save to localStorage as backup for ephemeral filesystems (Render free tier) */
-    const localList = _loadLocalCE();
-    localList.unshift(result);  /* server response includes id, completed_at */
-    _saveLocalCE(localList);
+    /* Real runs also go to localStorage as backup for ephemeral filesystems
+       (Render free tier). Test runs are kept out of the history. */
+    if (!isTestRun) {
+      const localList = _loadLocalCE();
+      localList.unshift(result);  /* server response includes id, completed_at */
+      _saveLocalCE(localList);
+    }
   } catch (e) {
     console.error('Failed to save to server, saving to localStorage only:', e);
     /* Server save failed — still persist to localStorage so dashboard shows it */
-    const localList = _loadLocalCE();
-    localList.unshift({
-      id: Math.random().toString(36).substring(2, 14),
-      ...cePayload,
-      completed_date: completedDate,
-      completed_at: new Date().toISOString().replace('T', ' ').substring(0, 19),
-    });
-    _saveLocalCE(localList);
+    if (!isTestRun) {
+      const localList = _loadLocalCE();
+      localList.unshift({
+        id: Math.random().toString(36).substring(2, 14),
+        ...cePayload,
+        completed_date: completedDate,
+        completed_at: new Date().toISOString().replace('T', ' ').substring(0, 19),
+      });
+      _saveLocalCE(localList);
+    }
   }
   
   try {
@@ -1654,7 +1679,7 @@ async function endExercise() {
     if (notesText) {
       downloadTextFile(slug(state.name) + '-notes-' + completedDate + '.md', notesText, 'text/markdown;charset=utf-8');
     }
-    showToast('Exercise ended on ' + completedDate + ' — After-Action Report and notes downloaded');
+    showToast('Exercise ended on ' + completedDate + ' — After-Action Report and notes downloaded' + (isTestRun ? ' (test run, not saved to history)' : ''));
   } catch (e) {
     showToast('Report download failed: ' + e.message, true);
   }
@@ -2130,8 +2155,8 @@ async function initDashboard() {
 
 async function loadCompletedExercises() {
   try {
-    const serverList = await api('/api/completed-exercises');
-    const localList = _loadLocalCE();
+    const serverList = (await api('/api/completed-exercises')).filter(e => !_isTestExercise(e));
+    const localList = _loadLocalCE().filter(e => !_isTestExercise(e));
     /* Merge: server is primary, add any localStorage-only entries */
     const serverIds = new Set(serverList.map(e => e.id));
     const merged = [...serverList];
@@ -2142,7 +2167,7 @@ async function loadCompletedExercises() {
     merged.sort((a, b) => (b.completed_date || b.completedDate || b.completed_at || '').localeCompare(a.completed_date || a.completedDate || a.completed_at || ''));
     completedExercises = merged;
     /* Sync any localStorage-only entries back to server (fire-and-forget) */
-    _syncLocalToServer(localList.filter(ex => ex.id && !serverIds.has(ex.id)));
+    _syncLocalToServer(localList.filter(ex => ex.id && !serverIds.has(ex.id) && !_isTestExercise(ex)));
   } catch (e) {
     console.error('Failed to load from server, using localStorage:', e);
     completedExercises = _loadLocalCE();

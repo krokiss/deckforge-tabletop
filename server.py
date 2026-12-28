@@ -2133,6 +2133,8 @@ class Handler(BaseHTTPRequestHandler):
                 "transcript": b.get("transcript") or [],
                 "notes": b.get("notes") or "",
                 "category": b.get("category", ""),
+                "run_type": ("test" if (b.get("isTest") or str(b.get("runType") or "").lower() == "test") else "real"),
+                "is_test": bool(b.get("isTest") or str(b.get("runType") or "").lower() == "test"),
             }
             result = store.add_completed_exercise(exercise_data)
             notetaker.NOTETAKER.stop("completed", b.get("deckId"))
