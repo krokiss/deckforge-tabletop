@@ -2036,8 +2036,34 @@ def build_handout(name, slides):
             ) % (_html.escape(name), DOC_STYLE, HANDOUT_CSS, body)
 
 
+def _deployment_health():
+    """Public health check that shows which image the site is running."""
+    import importlib.util
+    lt_pkg = importlib.util.find_spec("language_tool_python") is not None
+    java_ok = False
+    try:
+        import transcript_review as _tr
+        java_ok = bool(_tr._ensure_java_on_path())
+    except Exception:
+        java_ok = False
+    base = os.environ.get("LTP_PATH") or os.path.join(os.path.expanduser("~"), ".cache", "language_tool_python")
+    lt_files = False
+    try:
+        lt_files = any(name.startswith("LanguageTool") for name in os.listdir(base))
+    except OSError:
+        lt_files = False
+    return {
+        "app": "DeckForge",
+        "server": "DeckForge/1.1",
+        "aar_version": AAR_VERSION,
+        "language_tool_package": lt_pkg,
+        "java": java_ok,
+        "language_tool_files": lt_files,
+    }
+
+
 class Handler(BaseHTTPRequestHandler):
-    server_version = "DeckForge/1.0"
+    server_version = "DeckForge/1.1"
 
     def log_message(self, fmt, *args):
         sys.stderr.write("[DeckForge] %s\n" % (fmt % args))
@@ -2152,6 +2178,9 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_GET(self):
         path = urlsplit(self.path).path
+        if path == "/healthz":
+            self._json(200, _deployment_health())
+            return
         if AUTH_PASSWORD:
             if path == "/logout":
                 self._clear_session()
