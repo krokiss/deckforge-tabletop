@@ -28,7 +28,7 @@ from store import Store
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
 STATIC = os.path.join(ROOT, "static")
-SERVER_VERSION = "DeckForge/1.3"
+SERVER_VERSION = "DeckForge/1.4"
 
 MIME = {
     ".html": "text/html; charset=utf-8",
@@ -2053,6 +2053,14 @@ def _deployment_health():
         lt_files = any(name.startswith("LanguageTool") for name in os.listdir(base))
     except OSError:
         lt_files = False
+    hosted = bool(os.environ.get("LANGUAGETOOL_URL", "").strip())
+    try:
+        import transcript_review as _tr
+        lt_state = dict(_tr._REMOTE_STATE)
+        if hosted and _tr.remote_ready():
+            lt_state["ready"] = True
+    except Exception:
+        lt_state = {"ready": False, "warmed": False, "error": "unavailable"}
     return {
         "app": "DeckForge",
         "server": SERVER_VERSION,
@@ -2060,7 +2068,10 @@ def _deployment_health():
         "language_tool_package": lt_pkg,
         "java": java_ok,
         "language_tool_files": lt_files,
-        "hosted_language_tool": bool(os.environ.get("LANGUAGETOOL_URL", "").strip()),
+        "hosted_language_tool": hosted,
+        "language_tool_ready": bool(lt_state.get("ready")) if hosted else False,
+        "language_tool_warmed": bool(lt_state.get("warmed")) if hosted else False,
+        "language_tool_error": str(lt_state.get("error") or ""),
     }
 
 
@@ -2402,7 +2413,9 @@ class Handler(BaseHTTPRequestHandler):
                 history_path = store.completed_exercise_path(result.get("id"))
                 if history_path:
                     import transcript_review as tr
+                    _t0 = time.time()
                     tr.run_review(history_path)
+                    print("[server] transcript review took %.1fs" % (time.time() - _t0), file=sys.stderr)
             except Exception as exc:  # noqa: BLE001 - never block the exercise save
                 print("[server] transcript review failed: %s" % exc, file=sys.stderr)
             notetaker.NOTETAKER.stop("completed", b.get("deckId"))
@@ -2465,6 +2478,15 @@ def main():
     print("  Open:   http://%s:%s" % (args.host, args.port))
     print("  Press Ctrl+C to stop.")
     print("=" * 56)
+    # Warm the hosted LanguageTool in the background, so the server accepts
+    # traffic at once and the first grammar review is fast.
+    if os.environ.get("LANGUAGETOOL_URL", "").strip():
+        try:
+            import threading
+            import transcript_review as _tr
+            threading.Thread(target=_tr.warm_up_remote, name="lt-warmup", daemon=True).start()
+        except Exception as exc:  # noqa: BLE001 - warm up is optional
+            print("[server] LanguageTool warm up did not start: %s" % exc, file=sys.stderr)
     try:
         httpd.serve_forever()
     except KeyboardInterrupt:

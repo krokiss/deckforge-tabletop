@@ -70,6 +70,71 @@ def _ensure_java_on_path():
     return True
 
 
+# Shared state for the hosted LanguageTool service (set by warm_up_remote).
+_REMOTE_STATE = {"ready": False, "warmed": False, "error": ""}
+
+
+def _remote_url():
+    return os.environ.get("LANGUAGETOOL_URL", "").strip().rstrip("/")
+
+
+def remote_ready(url=None, timeout=2):
+    """Return True when the hosted LanguageTool answers HTTP requests."""
+    import urllib.request
+    base = (url or _remote_url()).rstrip("/")
+    if not base:
+        return False
+    try:
+        with urllib.request.urlopen(base + "/v2/languages", timeout=timeout) as resp:
+            return resp.status == 200
+    except Exception:
+        return False
+
+
+def warm_up_remote(timeout=150):
+    """Wait for the hosted LanguageTool, then run one check to load its rules.
+
+    The first LanguageTool check loads the English rule set and the spell
+    checker, which is slow on a small container. This runs in the background
+    as soon as the web server starts, so the first real exercise review is fast.
+    """
+    import time
+    import urllib.parse
+    import urllib.request
+    url = _remote_url()
+    if not url:
+        return False
+    start = time.time()
+    deadline = start + timeout
+    while time.time() < deadline:
+        if remote_ready(url):
+            _REMOTE_STATE["ready"] = True
+            break
+        time.sleep(0.5)
+    if not _REMOTE_STATE["ready"]:
+        _REMOTE_STATE["error"] = "LanguageTool not ready after %ss" % timeout
+        print("[transcript_review] %s" % _REMOTE_STATE["error"], file=sys.stderr)
+        return False
+    ready_at = time.time()
+    # Send text with a spelling error so the rule set and the spell checker load.
+    text = "This is a warm up check with a langauge mistake in the sentence."
+    body = urllib.parse.urlencode({"language": "en-US", "text": text}).encode("utf-8")
+    try:
+        req = urllib.request.Request(url + "/v2/check", data=body, method="POST")
+        req.add_header("Content-Type", "application/x-www-form-urlencoded")
+        with urllib.request.urlopen(req, timeout=max(30, int(deadline - time.time()))) as resp:
+            resp.read()
+        _REMOTE_STATE["warmed"] = True
+        _REMOTE_STATE["error"] = ""
+        print("[transcript_review] LanguageTool ready in %.1fs, warmed in %.1fs"
+              % (ready_at - start, time.time() - ready_at), file=sys.stderr)
+        return True
+    except Exception as exc:
+        _REMOTE_STATE["error"] = "LanguageTool warm up failed: %s" % exc
+        print("[transcript_review] %s" % _REMOTE_STATE["error"], file=sys.stderr)
+        return False
+
+
 class Proofreader:
     """Local grammar and spelling review using LanguageTool when available.
 
@@ -90,13 +155,21 @@ class Proofreader:
             return bool(self._tool)
         try:
             import language_tool_python as _lt
-            remote = os.environ.get("LANGUAGETOOL_URL", "").strip()
+            remote = _remote_url()
             if remote:
+                # A hosted review must wait for the hosted service. Never
+                # start a second local LanguageTool inside the container.
+                import time
+                deadline = time.time() + 150
+                while not remote_ready(remote) and time.time() < deadline:
+                    time.sleep(0.5)
                 try:
                     self._tool = _lt.LanguageTool("en-US", remote_server=remote)
                     return True
                 except Exception as exc:
                     print("[transcript_review] hosted LanguageTool at %s failed: %s" % (remote, exc), file=sys.stderr)
+                    self._tool = False
+                    return False
             _ensure_java_on_path()
             self._tool = _lt.LanguageTool("en-US")
             return True
@@ -130,16 +203,18 @@ class Proofreader:
             })
         return out
 
-    def draft_corrections(self, text):
+    def draft_corrections(self, text, issues=None):
         """Produce a draft correction for the text, without applying it.
 
         Returns (draft, applied). When LanguageTool is absent, both values are
         the unchanged text and an empty list. Each applied item includes a single
         suggested replacement so a human can accept or reject it later.
+        issues can be passed in when the caller already ran check(text).
         """
         if not self.available() or not text:
             return text, []
-        issues = self.check(text)
+        if issues is None:
+            issues = self.check(text)
         if not issues:
             return text, []
         applied = []
@@ -223,7 +298,7 @@ def question_summaries(slides, transcript, live_responses, proofreader):
         pending = []
         if proofreader and proofreader.available():
             issues = proofreader.check(summary)
-            draft, pending = proofreader.draft_corrections(summary)
+            draft, pending = proofreader.draft_corrections(summary, issues)
         out.append({
             "question": r.get("question"),
             "summary": summary,
