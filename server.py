@@ -28,6 +28,7 @@ from store import Store
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
 STATIC = os.path.join(ROOT, "static")
+SERVER_VERSION = "DeckForge/1.2"
 
 MIME = {
     ".html": "text/html; charset=utf-8",
@@ -2054,16 +2055,17 @@ def _deployment_health():
         lt_files = False
     return {
         "app": "DeckForge",
-        "server": "DeckForge/1.1",
+        "server": SERVER_VERSION,
         "aar_version": AAR_VERSION,
         "language_tool_package": lt_pkg,
         "java": java_ok,
         "language_tool_files": lt_files,
+        "hosted_language_tool": bool(os.environ.get("LANGUAGETOOL_URL", "").strip()),
     }
 
 
 class Handler(BaseHTTPRequestHandler):
-    server_version = "DeckForge/1.1"
+    server_version = SERVER_VERSION
 
     def log_message(self, fmt, *args):
         sys.stderr.write("[DeckForge] %s\n" % (fmt % args))

@@ -89,9 +89,15 @@ class Proofreader:
         if self._tool is not None:
             return bool(self._tool)
         try:
-            _ensure_java_on_path()
             import language_tool_python as _lt
-
+            remote = os.environ.get("LANGUAGETOOL_URL", "").strip()
+            if remote:
+                try:
+                    self._tool = _lt.LanguageTool("en-US", remote_server=remote)
+                    return True
+                except Exception as exc:
+                    print("[transcript_review] hosted LanguageTool at %s failed: %s" % (remote, exc), file=sys.stderr)
+            _ensure_java_on_path()
             self._tool = _lt.LanguageTool("en-US")
             return True
         except Exception as exc:

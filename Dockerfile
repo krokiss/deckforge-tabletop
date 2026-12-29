@@ -17,7 +17,10 @@ RUN python -c "import language_tool_python as lt; lt.LanguageTool('en-US').close
 
 COPY . .
 
+# Start the hosted LanguageTool server, then DeckForge, from the entrypoint.
+RUN chmod +x docker-entrypoint.sh
+
 EXPOSE 8420
 
 # $PORT (set by Render/Railway/etc.) is honored by server.py automatically.
-CMD ["python", "server.py", "--host", "0.0.0.0"]
+ENTRYPOINT ["/app/docker-entrypoint.sh"]
