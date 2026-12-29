@@ -86,11 +86,12 @@ class Proofreader:
             })
         return out
 
-    def correct(self, text):
-        """Apply automatic corrections where every match offers one clear replacement.
+    def draft_corrections(self, text):
+        """Produce a draft correction for the text, without applying it.
 
-        Returns (text, applied). When LanguageTool is absent, returns
-        (text, []) unchanged.
+        Returns (draft, applied). When LanguageTool is absent, both values are
+        the unchanged text and an empty list. Each applied item includes a single
+        suggested replacement so a human can accept or reject it later.
         """
         if not self.available() or not text:
             return text, []
@@ -98,21 +99,27 @@ class Proofreader:
         if not issues:
             return text, []
         applied = []
-        buf = text
         for m in sorted(issues, key=lambda x: -x["offset"]):
             if m["length"] <= 0:
                 continue
             start = m["offset"]
             end = start + m["length"]
-            if start < 0 or end > len(buf):
+            if start < 0 or end > len(text):
                 continue
-            frag = buf[start:end]
             if m["replacements"] and len(m["replacements"]) == 1:
                 new_frag = m["replacements"][0]
-                if new_frag and new_frag != frag:
-                    buf = buf[:start] + new_frag + buf[end:]
-                    applied.append({"offset": start, "before": frag, "after": new_frag, "rule": m["rule"]})
-        return buf, applied
+                if new_frag:
+                    applied.append({
+                        "offset": start,
+                        "length": m["length"],
+                        "before": text[start:end],
+                        "after": new_frag,
+                        "rule": m["rule"],
+                    })
+        draft = text
+        for a in sorted(applied, key=lambda x: -x["offset"]):
+            draft = draft[:a["offset"]] + a["after"] + draft[a["offset"] + a["length"]:]
+        return draft, applied
 
     def close(self):
         if getattr(self._tool, "is_enabled", None):
@@ -121,11 +128,6 @@ class Proofreader:
             except Exception:
                 pass
         self._tool = None
-
-
-# --------------------------------------------------------------------------- #
-# Transcript cleaning and summary synthesis. These stay local and deterministic.
-# --------------------------------------------------------------------------- #
 
 
 def clean_transcript_lines(transcript):
@@ -157,18 +159,22 @@ def summarize_transcript(lines, curated=None):
 def question_summaries(slides, transcript, live_responses, proofreader):
     """One reviewed summary per slide question, with grammar status when available.
 
-    Returns a list of {question, summary, captured, written, spoken, issues, corrected, applied}.
+    Auto-corrections are only a draft. They are not applied to the AAR until a
+    human accepts or rejects them.
+
+    Returns a list of {question, summary, captured, written, spoken, issues,
+    draft, pending}.
     """
     rows = analyzer.capture_question_responses(slides, transcript, live_responses)
     out = []
     for r in rows:
         summary = r.get("summary", "")
         issues = []
-        corrected = summary
-        applied = []
+        draft = summary
+        pending = []
         if proofreader and proofreader.available():
             issues = proofreader.check(summary)
-            corrected, applied = proofreader.correct(summary)
+            draft, pending = proofreader.draft_corrections(summary)
         out.append({
             "question": r.get("question"),
             "summary": summary,
@@ -176,15 +182,10 @@ def question_summaries(slides, transcript, live_responses, proofreader):
             "written": r.get("written", False),
             "spoken": r.get("spoken", False),
             "issues": issues,
-            "corrected": corrected,
-            "applied": applied,
+            "draft": draft,
+            "pending": pending,
         })
     return out
-
-
-# --------------------------------------------------------------------------- #
-# Rendered-AAR review. This inspects the AAR that the builder would ship.
-# --------------------------------------------------------------------------- #
 
 
 def rendered_aar_flags(full_html):
@@ -269,12 +270,6 @@ def _answer_cell_flags(answer_cells):
     return flags
 
 
-# --------------------------------------------------------------------------- #
-# Audit checklist. The readiness rule is explicit and matches the curated
-# coverage checks in tests/test_aar_quality.py.
-# --------------------------------------------------------------------------- #
-
-
 def audit_ready_check(history, curated_summary, question_reviews, aar_flags):
     """Return an audit checklist for the reviewed AAR.
 
@@ -286,7 +281,6 @@ def audit_ready_check(history, curated_summary, question_reviews, aar_flags):
     captured_count = sum(1 for r in question_reviews if r.get("captured"))
     written_count = sum(1 for r in question_reviews if r.get("written"))
     grammar_issue_count = sum(1 for r in question_reviews if r.get("issues"))
-    auto_corrected_count = sum(1 for r in question_reviews if r.get("applied"))
 
     summary_text = curated_summary.get("summary", "")
     summary_present = bool(summary_text.strip())
@@ -304,7 +298,6 @@ def audit_ready_check(history, curated_summary, question_reviews, aar_flags):
         "questions_captured": captured_count,
         "questions_with_written_responses": written_count,
         "questions_with_grammar_issues": grammar_issue_count,
-        "questions_auto_corrected": auto_corrected_count,
         "aar_html_flags": aar_flags,
         "pass": False,
         "notes": [],
@@ -347,11 +340,6 @@ def _audit_pass(check):
     return True
 
 
-# --------------------------------------------------------------------------- #
-# Review one history file and write a sidecar next to it.
-# --------------------------------------------------------------------------- #
-
-
 def run_review(history_path):
     """Review one exercise history file and write a .reviewed.json sidecar."""
     with open(history_path, encoding="utf-8") as fh:
@@ -376,6 +364,8 @@ def run_review(history_path):
 
     question_reviews = question_summaries(slides, transcript, live_responses, proofreader)
 
+    finalized_reviews = _finalize_reviews(question_reviews, {})
+
     full_html, build_err = server.build_afteraction(
         history.get("name"), slides, live_responses,
         history.get("completed_date"), history.get("injects"), transcript,
@@ -385,7 +375,7 @@ def run_review(history_path):
     else:
         aar_flags = rendered_aar_flags(full_html)
 
-    audit = audit_ready_check(history, curated_summary, question_reviews, aar_flags)
+    audit = audit_ready_check(history, curated_summary, finalized_reviews, aar_flags)
 
     sidecar = {
         "reviewed_at": _now_iso(),
@@ -393,6 +383,7 @@ def run_review(history_path):
         "scenario_title": scenario_title,
         "curated_summary": curated_summary,
         "question_reviews": question_reviews,
+        "finalized_reviews": finalized_reviews,
         "audit": audit,
     }
 
@@ -453,13 +444,74 @@ def _transcript_issue_count(lines, proofreader):
     return len(proofreader.check(combined))
 
 
+def _finalize_reviews(question_reviews, decisions):
+    """Return the question summaries that the AAR should actually use.
+
+    A correction is used only when the human accepted it in the decisions file.
+    Otherwise the original summary is kept.
+    """
+    out = []
+    for r in question_reviews:
+        summary = r.get("summary", "")
+        pending = r.get("pending") or []
+        if not pending:
+            out.append(dict(r))
+            continue
+        corrected = summary
+        accepted_count = 0
+        rejected_count = 0
+        pending_sorted = sorted(pending, key=lambda x: x.get("offset", 0))
+        for pending_item in pending_sorted:
+            off = pending_item.get("offset")
+            decision = decisions.get(str(off))
+            if decision == "accept":
+                corrected = (corrected[:off] + pending_item.get("after", "") + corrected[off + pending_item.get("length", 0):])
+                accepted_count += 1
+            elif decision == "reject":
+                rejected_count += 1
+        out.append({
+            "question": r.get("question"),
+            "summary": corrected,
+            "captured": r.get("captured", False),
+            "written": r.get("written", False),
+            "spoken": r.get("spoken", False),
+            "issues": r.get("issues") or [],
+            "draft": r.get("draft"),
+            "pending": pending,
+            "grammar_corrections_accepted": accepted_count,
+            "grammar_corrections_rejected": rejected_count,
+            "grammar_corrections_applied": accepted_count,
+        })
+    return out
+
+
 def _now_iso():
     return datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
 
 
-# --------------------------------------------------------------------------- #
-# CLI
-# --------------------------------------------------------------------------- #
+
+def record_grammar_decisions(history_path, accepted, rejected):
+    """Write the human accept/reject decision for a reviewed history.
+
+    Decisions are stored in a .grammar_decisions.json sidecar next to the
+    history file they came from. The only durable keys are accept and reject,
+    each one a list of instruction offsets.
+    """
+    path = history_path
+    if not os.path.isfile(path):
+        path = os.path.splitext(history_path)[0].replace("\.tmp\.json", "\.json") + ".json"
+    out = os.path.splitext(path)[0] + ".grammar_decisions.json"
+    tmp = out + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as fh:
+        json.dump({
+            "history": os.path.basename(path),
+            "recorded_at": _now_iso(),
+            "accept": [int(o) for o in (accepted or [])],
+            "reject": [int(o) for o in (rejected or [])],
+        }, fh, indent=2, ensure_ascii=False)
+    os.replace(tmp, out)
+    print("[transcript_review] wrote %s" % out)
+
 
 
 def main():
