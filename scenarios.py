@@ -494,6 +494,9 @@ def curated_for_scenario(title):
                     base.update(sc)
             elif cat == BO:
                 base.update(BO_CURATED_DEFAULT)
+                sc = BO_SCENARIO_CURATED.get(t) if "BO_SCENARIO_CURATED" in globals() else None
+                if isinstance(sc, dict):
+                    base.update(sc)
             cur = s.get("curated")
             if isinstance(cur, dict):
                 merged = dict(base)
@@ -825,7 +828,20 @@ IT_DOMAIN_RULES = [
 ]
 
 IT_CURATED_DEFAULT = {"asr_fixes": IT_ASR_FIXES, "domain_rules": IT_DOMAIN_RULES}
-BO_CURATED_DEFAULT = {"asr_fixes": BO_ASR_FIXES}
+BO_DOMAIN_RULES = [
+    {"keys": ["activation", "triage"], "terms": ["activate", "triage", "declare", "priority", "queue", "escalat", "continuity", "plan"],
+     "actions": [{"item": "Document the continuity activation trigger, decision authority and triage order for inbound care queues", "owner": "Customer Care & Client Delivery", "due_days": 30}]},
+    {"keys": ["communication", "sla"], "terms": ["notify", "notification", "client", "customer", "sla", "status", "credit", "message"],
+     "actions": [{"item": "Finalise the customer notification matrix and SLA reporting cadence for care disruptions", "owner": "Customer Care & Client Delivery", "due_days": 14}]},
+    {"keys": ["workforce", "capacity"], "terms": ["staff", "agent", "schedule", "wfm", "coverage", "redeploy", "cross-train", "absence", "headcount"],
+     "actions": [{"item": "Define minimum viable staffing per inbound care queue and the cross-training matrix", "owner": "Workforce Management", "due_days": 30}]},
+    {"keys": ["recovery", "resumption"], "terms": ["recover", "restore", "backlog", "resume", "queue", "rto", "fallback", "alternate"],
+     "actions": [{"item": "Test the inbound backlog recovery and alternate-site arrangement for care queues", "owner": "Care Operations Leads & Team Leaders", "due_days": 45}]},
+    {"keys": ["governance", "lessons"], "terms": ["lesson", "review", "capa", "action", "owner", "drill", "exercise", "improve"],
+     "actions": [{"item": "Close the CAPA register and schedule the follow-up care continuity exercise", "owner": "Executive Leadership", "due_days": 60}]},
+]
+
+BO_CURATED_DEFAULT = {"asr_fixes": BO_ASR_FIXES, "domain_rules": BO_DOMAIN_RULES}
 
 SCENARIOS = [
     # ------------------------- INFORMATION TECHNOLOGY ------------------------- #
@@ -1644,6 +1660,60 @@ IT_SCENARIO_CURATED = {
             'Investigation and Forensics': ['Clients were notified within the contractual window once the RTO was blown'],
             'Communication and Coordination': ['The 4-hour RTO was never validated under realistic load'],
             'Recovery and Lessons Learned': ['Backup monitoring fired on success only — failure alerting is now a requirement', 'Restore tests must validate the restore step, not just the backup job'],
+        },
+        "question_facts": [],
+    },
+}
+
+
+BO_SCENARIO_CURATED = {
+    'Network Outage Affecting Global Connectivity': {
+        "domain_highlights": {
+            "Care Continuity Activation & Triage": ["The continuity plan was triggered within 15 minutes of the link dropping"],
+            "Customer Communication & SLA Management": ["Callers got clear hold messaging while customer records were unreachable", "The client received a single, consistent status message from Client Delivery"],
+            "Care Workforce & Capacity Management": ["Call-handling scripts for degraded service need live testing, not desk checks"],
+            "Service Recovery & Resumption": ["A single dedicated link is a single point of failure for inbound customer care"],
+            "Governance, Lessons Learned & CAPA": ["Customer visibility must survive a connectivity outage"],
+        },
+        "question_facts": [],
+    },
+    'Fire at Secondary Site During Peak Hours': {
+        "domain_highlights": {
+            "Care Continuity Activation & Triage": ["The site was evacuated safely with every care agent accounted for"],
+            "Customer Communication & SLA Management": ["The client received a turnaround estimate backed by a real capacity number"],
+            "Care Workforce & Capacity Management": ["Site A absorption capacity for the inbound program was assumed, not measured"],
+            "Service Recovery & Resumption": ["Care queues were redistributed to Site A by end of day", "Care-queue overflow needs an alternate-site arrangement, not just a backup"],
+            "Governance, Lessons Learned & CAPA": ["Staff accountability after evacuation must be a rehearsed routine"],
+        },
+        "question_facts": [],
+    },
+    'Complete Power Outage at HQ': {
+        "domain_highlights": {
+            "Care Continuity Activation & Triage": ["Triage was completed before the floor went dark, protecting in-flight customer interactions"],
+            "Customer Communication & SLA Management": ["The client knew the revised timeline before the SLA was breached"],
+            "Care Workforce & Capacity Management": ["Fallback work arrangements must be tested at real care scale"],
+            "Service Recovery & Resumption": ["Emergency and complaint lines continued through the fallback arrangement", "The inbound care program's dependency on HQ needs a documented contingency"],
+            "Governance, Lessons Learned & CAPA": ["Release-or-hold decisions for the floor need a pre-agreed script"],
+        },
+        "question_facts": [],
+    },
+    'Geopolitic Concerns Reducing Workforce Availability': {
+        "domain_highlights": {
+            "Care Continuity Activation & Triage": ["Inbound care queues were prioritised and the capacity message reached the client within hours"],
+            "Customer Communication & SLA Management": ["SLA impact was tracked and reported per queue, not in aggregate"],
+            "Care Workforce & Capacity Management": ["Cross-training absorbed part of the absenteeism shock on day one", "Minimum viable staffing per inbound care queue should be defined in advance"],
+            "Service Recovery & Resumption": ["The cross-training matrix was thinner than the BCP assumed"],
+            "Governance, Lessons Learned & CAPA": ["Workload limits for remaining care staff need active enforcement"],
+        },
+        "question_facts": [],
+    },
+    'Vishing Attack': {
+        "domain_highlights": {
+            "Care Continuity Activation & Triage": ["Account servicing was paused before the second fraudulent change could complete"],
+            "Customer Communication & SLA Management": ["Affected customers were identified and notified within the hour"],
+            "Care Workforce & Capacity Management": ["Customer verification must be a desk ritual, not a guideline"],
+            "Service Recovery & Resumption": ["The care desk kept answering calls for unaffected work during the pause"],
+            "Governance, Lessons Learned & CAPA": ["Account changes need dual verification — a single agent's judgement is too easy to spoof", "Fraud-awareness briefings must reach the care desk, not just the floor"],
         },
         "question_facts": [],
     },
