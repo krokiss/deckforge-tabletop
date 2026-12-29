@@ -57,12 +57,15 @@ A new offline review step prepares each AAR before it is issued:
   and writes a `.reviewed.json` sidecar next to the history file.
 - The sidecar carries a curated transcript summary, a per-question review with
   auto-corrected candidates, and an audit checklist.
-- The audit checklist flags empty summaries, uncaptured question rows, and
-  placeholder answers in the rendered AAR. An AAR is only marked ready when every
-  question has a captured response or summary and the rendered AAR has no flags.
+- The audit checklist uses one explicit rule: an AAR is audit-ready only when the
+  curated transcript summary is not empty, every slide question has a captured
+  response or summary, and the rendered AAR has no placeholder or uncaptured answer
+  cells.
 - LanguageTool is used locally when available (`pip install language_tool_python`,
   Java 17+ required). When it is not installed, the review still checks structure,
   coverage and placeholders.
+- The CI gate is `python tests/audit_ready.py --all`. It reviews every completed
+  exercise history and fails the job when any AAR is not audit-ready.
 
 Install once, then run from a network-connected machine before going offline:
 
