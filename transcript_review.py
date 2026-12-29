@@ -39,7 +39,13 @@ import server
 
 
 class Proofreader:
-    """Local grammar and spelling review using LanguageTool when available."""
+    """Local grammar and spelling review using LanguageTool when available.
+
+    The reviewer stays fully local. When LanguageTool is installed and healthy,
+    it runs spelling and grammar checks and writes an auto-corrected candidate
+    for each piece of text where the correction is a single clear replacement.
+    When LanguageTool is absent, the reviewer still runs the structural checks.
+    """
 
     def __init__(self):
         self._tool = None
@@ -55,8 +61,8 @@ class Proofreader:
 
             self._tool = _lt.LanguageTool("en-US")
             return True
-        except Exception as e:
-            print("[transcript_review] LanguageTool unavailable: %s" % e, file=sys.stderr)
+        except Exception as exc:
+            print("[transcript_review] LanguageTool unavailable: %s" % exc, file=sys.stderr)
             self._tool = False
             return False
 
@@ -80,17 +86,20 @@ class Proofreader:
             })
         return out
 
-    def correct(self, text, accept_ratio=0.6):
-        """Apply automatic corrections when most matches have a single clear replacement."""
+    def correct(self, text):
+        """Apply automatic corrections where every match offers one clear replacement.
+
+        Returns (text, applied). When LanguageTool is absent, returns
+        (text, []) unchanged.
+        """
         if not self.available() or not text:
             return text, []
         issues = self.check(text)
         if not issues:
             return text, []
         applied = []
-        # Work backwards so offsets stay valid.
         buf = text
-        for i, m in enumerate(sorted(issues, key=lambda x: -x["offset"])):
+        for m in sorted(issues, key=lambda x: -x["offset"]):
             if m["length"] <= 0:
                 continue
             start = m["offset"]
@@ -114,96 +123,72 @@ class Proofreader:
         self._tool = None
 
 
+# --------------------------------------------------------------------------- #
+# Transcript cleaning and summary synthesis. These stay local and deterministic.
+# --------------------------------------------------------------------------- #
+
+
 def clean_transcript_lines(transcript):
-    """Return a list of clean spoken sentences from the raw transcript items."""
-    lines = []
+    """Return clean spoken sentences from the raw transcript items."""
+    out = []
     for item in (transcript or []):
-        if isinstance(item, dict):
-            text = item.get("text")
-        else:
-            text = item
+        text = item.get("text") if isinstance(item, dict) else item
         text = analyzer.clean(text)
         if text:
-            lines.append(text)
-    return lines
+            out.append(text)
+    return out
 
 
-def summarize_transcript_lines(lines, curated=None, scenario_title=None):
-    """Synthesize a short executive summary from the clean spoken lines.
+def summarize_transcript(lines, curated=None):
+    """Short executive summary from the clean spoken lines.
 
-    Uses analyzer pick_points when enough evidence exists, otherwise falls back
-    to the first few clean lines. Never invents content.
+    Uses analyzer pick_points when enough clean evidence exists, otherwise the
+    first few clean lines. It never invents content.
     """
     if not lines:
         return ""
     pts = analyzer._pick_points(lines)[:5]
     if pts:
-        segs = [analyzer._trim_sentence(p, 240) for p in pts]
-        return " ".join(segs)
+        return " ".join(analyzer._trim_sentence(p, 240) for p in pts)
     head = [analyzer._trim_sentence(l, 200) for l in lines[:6] if len(l.split()) >= 5]
     return " ".join(head)
 
 
-def review_transcript_grammar(lines, proofreader, max_combined=900):
-    """Run grammar and spelling review over the transcript, returning per-line issues."""
-    issues_by_line = []
-    combined = " ".join(lines)
-    if len(combined.split()) > max_combined:
-        # Review in chunks so LanguageTool stays responsive and offsets stay meaningful.
-        chunk = []
-        count = 0
-        for line in lines:
-            chunk.append(line)
-            count += len(line.split())
-            if count >= max_combined:
-                issues_by_line.append((chunk, proofreader.check(" ".join(chunk))))
-                chunk = []
-                count = 0
-        if chunk:
-            issues_by_line.append((chunk, proofreader.check(" ".join(chunk))))
-    else:
-        issues_by_line.append((lines, proofreader.check(combined)))
-    return issues_by_line
+def question_summaries(slides, transcript, live_responses, proofreader):
+    """One reviewed summary per slide question, with grammar status when available.
 
-
-def select_reviewed_sentences(lines, curated=None, scenario_title=None, proofreader=None):
-    """Pick the cleanest sentences for the AAR executive summary after review.
-
-    Grammar issues are noted but the sentences are still usable unless they are
-    placeholder filler. The review returns the chosen sentences plus a count of
-    remaining issues so the audit check can flag heavy error rates.
+    Returns a list of {question, summary, captured, written, spoken, issues, corrected, applied}.
     """
-    if not lines:
-        return [], 0
-    chosen = analyzer._pick_points(lines)[:5]
-    if not chosen:
-        chosen = [l for l in lines if len(l.split()) >= 5][:5]
-    total_issues = 0
-    if proofreader and proofreader.available():
-        for chunk, issues in review_transcript_grammar(lines, proofreader, max_combined=1200):
-            total_issues += len(issues)
-    return chosen, total_issues
-
-
-def build_question_reviews(slides, transcript, curated, live_responses, proofreader):
-    """Review the AAR question-response summaries for grammar and spelling.
-
-    Returns one review record per slide question: the raw summary, detected issues,
-    and an auto-corrected candidate when the correction is safe.
-    """
-    rows = analyzer.capture_question_responses(slides, transcript, live_responses, curated=curated)
+    rows = analyzer.capture_question_responses(slides, transcript, live_responses)
     out = []
-    flat = []
     for r in rows:
         summary = r.get("summary", "")
-        issues = proofreader.check(summary) if proofreader and proofreader.available() else []
-        corrected, applied = proofreader.correct(summary) if proofreader and proofreader.available() else (summary, [])
-        flat.append({"question": r.get("question"), "summary": summary, "captured": r.get("captured", False), "written": r.get("written", False), "spoken": r.get("spoken", False), "issues": issues, "corrected": corrected, "applied": applied})
-    return flat
+        issues = []
+        corrected = summary
+        applied = []
+        if proofreader and proofreader.available():
+            issues = proofreader.check(summary)
+            corrected, applied = proofreader.correct(summary)
+        out.append({
+            "question": r.get("question"),
+            "summary": summary,
+            "captured": r.get("captured", False),
+            "written": r.get("written", False),
+            "spoken": r.get("spoken", False),
+            "issues": issues,
+            "corrected": corrected,
+            "applied": applied,
+        })
+    return out
 
 
-def rendered_aar_review(full_html):
-    """Quick heuristic review of the rendered AAR HTML for obvious defects."""
+# --------------------------------------------------------------------------- #
+# Rendered-AAR review. This inspects the AAR that the builder would ship.
+# --------------------------------------------------------------------------- #
+
+
+def rendered_aar_flags(full_html):
+    """Return flag strings for obvious defects in the rendered AAR HTML."""
     flags = []
     if not full_html:
         flags.append("aar_html empty")
@@ -211,142 +196,201 @@ def rendered_aar_review(full_html):
     lower = full_html.lower()
     if "todo" in lower:
         flags.append("aar_html contains TODO")
-    # Collect every question-response table in the AAR.
-    tbl_regions = []
-    pos = -1
+    return _question_table_flags(full_html, lower)
+
+
+def _question_table_flags(full_html, lower):
+    """Inspect the question-response table in the rendered AAR.
+
+    Only answer cells are checked for placeholder and uncaptured content, so the
+    label column does not trigger a false positive.
+    """
+    tables = _question_tables(lower)
+    if not tables:
+        t0 = lower.find("slide question")
+        if t0 >= 0:
+            t1 = lower.find("</table>", t0)
+            if t1 >= 0:
+                tables = [(t0, t1)]
+        if not tables:
+            return ["aar_html has no question-response table"]
+    answer_cells = _answer_cells(full_html, tables)
+    if not answer_cells:
+        return ["aar_html has no answer cells in the question table"]
+    return _answer_cell_flags(answer_cells)
+
+
+def _question_tables(lower):
+    """Return (start, end) spans for the slide question and summarized response tables."""
     label = "slide questions and summarized responses"
+    spans = []
+    pos = -1
     while True:
         start = lower.find(label, pos + 1 if pos >= 0 else 0)
         if start < 0:
             break
         end = lower.find("</table>", start)
         if end >= 0:
-            tbl_regions.append((start, end))
+            spans.append((start, end))
             pos = end
         else:
             break
-    if not tbl_regions:
-        t0 = lower.find("slide question")
-        if t0 >= 0:
-            t1 = lower.find("</table>", t0)
-            if t1 >= 0:
-                tbl_regions.append((t0, t1))
-    answer_cells = []
-    for start, end in tbl_regions:
+    return spans
+
+
+def _answer_cells(full_html, spans):
+    """Return the text of every answer cell in the question-response table(s)."""
+    cells = []
+    for start, end in spans:
         region = full_html[start:end]
-        import re as _re
-        cells = _re.findall(r"<td>(.*?)</td>", region, _re.S)
-        # Cells alternate question, answer, question, answer...
-        for idx in range(1, len(cells), 2):
-            answer_cells.append(cells[idx])
-    if not answer_cells:
-        flags.append("aar_html has no answer cells in the question table")
-        return flags
-    # Placeholder answers should not appear as real answers.
-    placeholders = ("no response recorded", "no response captured", "none recorded", "not recorded", "n/a", "none")
+        found = re.findall(r"<td>(.*?)</td>", region, re.S)
+        for idx in range(1, len(found), 2):
+            cells.append(found[idx])
+    return cells
+
+
+def _answer_cell_flags(answer_cells):
+    """Flag placeholders and uncaptured rows that appear only in answer cells."""
+    flags = []
     all_answers = "".join(answer_cells).lower()
     if "no response was captured" in all_answers:
         flags.append("aar_html has uncaptured question rows")
+    placeholders = (
+        "no response recorded",
+        "no response captured",
+        "none recorded",
+        "not recorded",
+        "n/a",
+        "none",
+    )
     for ph in placeholders:
         if ph in all_answers:
             flags.append("aar_html question table contains placeholder '%s'" % ph)
     return flags
 
 
-def audit_check(history, curated_summary, question_reviews, aar_flags, transcript_issues):
-    """Return an audit checklist dict for the reviewed AAR."""
+# --------------------------------------------------------------------------- #
+# Audit checklist. The readiness rule is explicit and matches the curated
+# coverage checks in tests/test_aar_quality.py.
+# --------------------------------------------------------------------------- #
+
+
+def audit_ready_check(history, curated_summary, question_reviews, aar_flags):
+    """Return an audit checklist for the reviewed AAR.
+
+    An AAR is audit-ready only when all of these are true:
+      1. the curated transcript summary is not empty
+      2. every slide question has a captured response or summary
+      3. the rendered AAR has no placeholder or uncaptured answer cells
+    """
     captured_count = sum(1 for r in question_reviews if r.get("captured"))
     written_count = sum(1 for r in question_reviews if r.get("written"))
+    grammar_issue_count = sum(1 for r in question_reviews if r.get("issues"))
+    auto_corrected_count = sum(1 for r in question_reviews if r.get("applied"))
+
+    summary_text = curated_summary.get("summary", "")
+    summary_present = bool(summary_text.strip())
+    question_count = len(question_reviews)
+
     check = {
         "exercise": history.get("name"),
         "completed_date": history.get("completed_date"),
         "transcript_lines": len(history.get("transcript") or []),
-        "written_responses": len(history.get("live_responses", {}).get("items") or []),
-        "transcript_issues_count": transcript_issues,
-        "curated_summary_present": bool(curated_summary.get("summary").strip()),
-        "curated_summary_length_words": len(curated_summary.get("summary", "").split()),
-        "question_count": len(question_reviews),
-        "questions_reviewed": len(question_reviews),
+        "written_responses": len((history.get("live_responses") or {}).get("items") or []),
+        "curated_summary_present": summary_present,
+        "curated_summary_length_words": len(summary_text.split()),
+        "question_count": question_count,
+        "questions_reviewed": question_count,
         "questions_captured": captured_count,
         "questions_with_written_responses": written_count,
-        "questions_with_grammar_issues": sum(1 for r in question_reviews if r.get("issues")),
-        "questions_auto_corrected": sum(1 for r in question_reviews if r.get("applied")),
+        "questions_with_grammar_issues": grammar_issue_count,
+        "questions_auto_corrected": auto_corrected_count,
         "aar_html_flags": aar_flags,
         "pass": False,
         "notes": [],
     }
-    if not curated_summary.get("summary").strip():
+
+    # Rule 1: curated transcript summary must be present.
+    if not summary_present:
         check["notes"].append("Curated transcript summary is empty.")
-    if not check["question_count"]:
+
+    # Rule 2: every slide question must have a captured response or summary.
+    if question_count == 0:
         check["notes"].append("No slide questions found for review.")
-    if captured_count == 0:
+    elif captured_count == 0:
         check["notes"].append("No slide questions captured a response or summary.")
-    if check["questions_with_grammar_issues"] > len(question_reviews) * 0.25:
-        check["notes"].append("High grammar-issue rate in question summaries; manual review advised.")
+    elif captured_count < question_count:
+        check["notes"].append("Not all slide questions have a captured response or summary.")
+
+    # Rule 3: the rendered AAR must have no flags in the question-response table.
     if aar_flags:
         check["notes"].append("AAR render flags: " + "; ".join(aar_flags))
+
     if not check["notes"]:
         check["notes"].append("No blockers found in automated review.")
-    check["pass"] = (not aar_flags and capture_ok(check) and bool(curated_summary.get("summary").strip()))
+
+    check["pass"] = _audit_pass(check)
     return check
 
 
-def capture_ok(check):
-    """An AAR is audit-ready when every question has a captured response or summary."""
+def _audit_pass(check):
+    """An AAR passes when the curated summary is present, every question is
+    captured, and the rendered AAR has no flags."""
     if check["question_count"] == 0:
         return False
-    return check["questions_captured"] == check["question_count"]
+    if not check["curated_summary_present"]:
+        return False
+    if check["questions_captured"] < check["question_count"]:
+        return False
+    if check["aar_html_flags"]:
+        return False
+    return True
+
+
+# --------------------------------------------------------------------------- #
+# Review one history file and write a sidecar next to it.
+# --------------------------------------------------------------------------- #
 
 
 def run_review(history_path):
-    """Review one exercise history file and write a sidecar JSON next to it."""
-    with open(history_path, encoding="utf-8") as f:
-        history = json.load(f)
+    """Review one exercise history file and write a .reviewed.json sidecar."""
+    with open(history_path, encoding="utf-8") as fh:
+        history = json.load(fh)
 
     slides = history.get("slides") or []
     transcript = history.get("transcript") or []
     live_responses = history.get("live_responses") or {}
 
-    # Resolve curated data from the scenario title.
-    title = ""
-    for sl in slides:
-        if str(sl.get("name", "")).strip() == "Title":
-            d = (sl.get("data") or {}) if isinstance(sl, dict) else {}
-            title = str((d.get("scenario") or {}).get("title") or "").strip()
-            break
-    if not title:
-        title = str(history.get("name", "")).replace("Table Top Exercise · ", "").strip()
-    curated = {}
-    try:
-        curated = scenarios.curated_for_scenario(title) or {}
-    except Exception:
-        curated = {}
+    scenario_title = _scenario_title(slides, history.get("name"))
+    curated = _curated_for(scenario_title)
 
     proofreader = Proofreader()
     proofreader.ensure()
 
     lines = clean_transcript_lines(transcript)
-    curated_sentences, transcript_issue_count = select_reviewed_sentences(lines, curated=curated, scenario_title=title, proofreader=proofreader)
     curated_summary = {
-        "summary": summarize_transcript_lines(lines, curated=curated, scenario_title=title),
-        "review_sentences": curated_sentences,
-        "transcript_issue_count": transcript_issue_count,
+        "summary": summarize_transcript(lines, curated=curated),
+        "review_sentences": _review_sentences(lines, proofreader),
+        "transcript_issue_count": _transcript_issue_count(lines, proofreader),
     }
 
-    question_reviews = build_question_reviews(slides, transcript, curated, live_responses, proofreader)
+    question_reviews = question_summaries(slides, transcript, live_responses, proofreader)
 
-    full, err = server.build_afteraction(
+    full_html, build_err = server.build_afteraction(
         history.get("name"), slides, live_responses,
         history.get("completed_date"), history.get("injects"), transcript,
     )
-    aar_flags = rendered_aar_review(full) if err is None else ["aar_build_error: %s" % err]
+    if build_err:
+        aar_flags = ["aar_build_error: %s" % build_err]
+    else:
+        aar_flags = rendered_aar_flags(full_html)
 
-    audit = audit_check(history, curated_summary, question_reviews, aar_flags, transcript_issue_count)
+    audit = audit_ready_check(history, curated_summary, question_reviews, aar_flags)
 
     sidecar = {
-        "reviewed_at": datetime.now(timezone.utc).isoformat().replace("+00:00", "Z"),
+        "reviewed_at": _now_iso(),
         "history": os.path.basename(history_path),
-        "scenario_title": title,
+        "scenario_title": scenario_title,
         "curated_summary": curated_summary,
         "question_reviews": question_reviews,
         "audit": audit,
@@ -354,13 +398,68 @@ def run_review(history_path):
 
     out_path = os.path.splitext(history_path)[0] + ".reviewed.json"
     tmp = out_path + ".tmp"
-    with open(tmp, "w", encoding="utf-8") as f:
-        json.dump(sidecar, f, indent=2, ensure_ascii=False)
+    with open(tmp, "w", encoding="utf-8") as fh:
+        json.dump(sidecar, fh, indent=2, ensure_ascii=False)
     os.replace(tmp, out_path)
     print("[transcript_review] wrote %s" % out_path)
 
     proofreader.close()
     return sidecar
+
+
+def _scenario_title(slides, history_name):
+    for sl in slides:
+        if str(sl.get("name", "")).strip() == "Title":
+            d = sl.get("data") or {} if isinstance(sl, dict) else {}
+            title = str((d.get("scenario") or {}).get("title") or "").strip()
+            if title:
+                return title
+    return str(history_name or "").replace("Table Top Exercise \u00b7 ", "").strip()
+
+
+def _curated_for(title):
+    try:
+        return scenarios.curated_for_scenario(title) or {}
+    except Exception:
+        return {}
+
+
+def _review_sentences(lines, proofreader):
+    """Sentences selected for the AAR executive summary after review."""
+    if not lines:
+        return []
+    chosen = analyzer._pick_points(lines)[:5]
+    if not chosen:
+        chosen = [l for l in lines if len(l.split()) >= 5][:5]
+    return chosen
+
+
+def _transcript_issue_count(lines, proofreader):
+    """Count of grammar/spell issues across the transcript when LanguageTool is available."""
+    if not lines or not proofreader.available():
+        return 0
+    combined = " ".join(lines)
+    if len(combined.split()) > 1200:
+        chunk, count, total = [], 0, 0
+        for line in lines:
+            chunk.append(line)
+            count += len(line.split())
+            if count >= 1200:
+                total += len(proofreader.check(" ".join(chunk)))
+                chunk, count = [], 0
+        if chunk:
+            total += len(proofreader.check(" ".join(chunk)))
+        return total
+    return len(proofreader.check(combined))
+
+
+def _now_iso():
+    return datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
+
+
+# --------------------------------------------------------------------------- #
+# CLI
+# --------------------------------------------------------------------------- #
 
 
 def main():
@@ -373,15 +472,14 @@ def main():
     if not args.history:
         print("usage: python transcript_review.py <history.json>", file=sys.stderr)
         return 2
-
     if not os.path.isfile(args.history):
         print("not found: %s" % args.history, file=sys.stderr)
         return 2
 
     sidecar_path = os.path.splitext(args.history)[0] + ".reviewed.json"
     if os.path.isfile(sidecar_path):
-        with open(sidecar_path, encoding="utf-8") as f:
-            sidecar = json.load(f)
+        with open(sidecar_path, encoding="utf-8") as fh:
+            sidecar = json.load(fh)
     else:
         sidecar = run_review(args.history)
 

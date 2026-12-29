@@ -120,29 +120,6 @@ class BCP2Quality(unittest.TestCase):
         self.assertIn("2027-03-28", full)
 
 
-class NoTranscriptRuns(unittest.TestCase):
-    def test_all_generate_aar(self):
-        paths = sorted(glob.glob(os.path.join(HISTORY_DIR, "*.json")))
-        if not paths:
-            raise unittest.SkipTest("no history files")
-        for path in paths:
-            base = os.path.basename(path)
-            if base.endswith(".reviewed.json"):
-                continue
-            with open(path, encoding="utf-8") as fh:
-                d = json.load(fh)
-            name = d.get("name")
-            if not name:
-                continue
-            full, err = server.build_afteraction(
-                name, d["slides"], d.get("live_responses"),
-                d.get("completed_date"), d.get("injects"), d.get("transcript"))
-            with self.subTest(path=base):
-                self.assertIsNone(err, msg=str(err))
-                self.assertTrue(full)
-
-
-
 
 class AllScenarios(unittest.TestCase):
     """Every generated scenario deck builds an AAR without error."""

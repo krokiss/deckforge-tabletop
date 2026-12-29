@@ -323,11 +323,11 @@ class ProofreaderTests(unittest.TestCase):
         self.assertEqual(len(out), 3)
 
     def test_summarize_transcript_lines_empty(self):
-        self.assertEqual(tr.summarize_transcript_lines([]), "")
+        self.assertEqual(tr.summarize_transcript([]), "")
 
     def test_summarize_transcript_lines_short(self):
         lines = ["the site closed and facility confirmed the Neenah site cannot be reached today"]
-        out = tr.summarize_transcript_lines(lines)
+        out = tr.summarize_transcript(lines)
         self.assertIn("Neenah site", out)
 
     def test_audit_check_pass_on_clean_input(self):
@@ -339,7 +339,7 @@ class ProofreaderTests(unittest.TestCase):
             {"question": "Q3", "summary": "Clear.", "captured": True, "issues": [], "applied": []},
             {"question": "Q4", "summary": "Done.", "captured": True, "issues": [], "applied": []},
         ]
-        audit = tr.audit_check(history, curated_summary, question_reviews, [], 0)
+        audit = tr.audit_ready_check(history, curated_summary, question_reviews, [])
         self.assertTrue(audit["pass"])
         self.assertFalse([n for n in audit["notes"] if "open" in n.lower() or "missing" in n.lower()])
         self.assertTrue(audit["question_count"])
@@ -350,7 +350,7 @@ class ProofreaderTests(unittest.TestCase):
         # The rendered AAR review only flags placeholders that appear inside an
         # answer cell of a question table, not in the question-label cell.
         html = "<table><tr><th>Slide question</th><th>Summarized response</th></tr><tr><td>Q1</td><td>No response recorded.</td></tr></table>"
-        flags = tr.rendered_aar_review(html)
+        flags = tr.rendered_aar_flags(html)
         self.assertTrue(any("no response recorded" in f.lower() for f in flags))
 
 
