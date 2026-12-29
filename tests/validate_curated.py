@@ -139,6 +139,13 @@ def main():
         if "question_facts" in cur:
             errs += validate_question_facts(cur.get("question_facts"))
 
+        # Curated coverage: no TODO text, no empty question_facts, highlights present.
+        try:
+            import validate_coverage as _vc
+            errs += _vc._validate_coverage(cur)
+        except Exception:
+            pass
+
         if errs:
             failures.append("%s:" % title)
             for e in errs:

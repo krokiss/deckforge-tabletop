@@ -14,6 +14,8 @@ jobs:
           python-version: "3.11"
       - name: Validate curated data
         run: python tests/validate_curated.py
+      - name: Validate curated coverage
+        run: python tests/validate_coverage.py
       - name: Run offline tests
         run: python tests/test_aar_quality.py
       - name: BO AAR regression check
