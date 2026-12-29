@@ -448,8 +448,18 @@ def _finalize_reviews(question_reviews, decisions):
     """Return the question summaries that the AAR should actually use.
 
     A correction is used only when the human accepted it in the decisions file.
-    Otherwise the original summary is kept.
+    The decisions file is the .grammar_decisions.json sidecar produced by
+    record_grammar_decisions, whose durable keys are accept and reject lists of
+    instruction offsets. When that sidecar is absent or has no accept entry for a
+    pending item, the original summary is kept and the auto-correction stays a draft.
     """
+    raw_accept, raw_reject = [], []
+    if isinstance(decisions, dict):
+        raw_accept = decisions.get("accept") or []
+        raw_reject = decisions.get("reject") or []
+    accepted = sorted(set(int(o) for o in raw_accept if isinstance(o, int) or (isinstance(o, str) and o.lstrip("-").isdigit())))
+    rejected = sorted(set(int(o) for o in raw_reject if isinstance(o, int) or (isinstance(o, str) and o.lstrip("-").isdigit())))
+
     out = []
     for r in question_reviews:
         summary = r.get("summary", "")
@@ -463,12 +473,30 @@ def _finalize_reviews(question_reviews, decisions):
         pending_sorted = sorted(pending, key=lambda x: x.get("offset", 0))
         for pending_item in pending_sorted:
             off = pending_item.get("offset")
-            decision = decisions.get(str(off))
-            if decision == "accept":
-                corrected = (corrected[:off] + pending_item.get("after", "") + corrected[off + pending_item.get("length", 0):])
-                accepted_count += 1
-            elif decision == "reject":
+            length = pending_item.get("length", 0)
+            if not isinstance(off, int) or off < 0 or not isinstance(length, int) or length <= 0:
+                continue
+            end = off + length
+            if end > len(corrected):
+                continue
+            if off in accepted:
+                after = pending_item.get("after", "")
+                if isinstance(after, str) and after:
+                    corrected = corrected[:off] + after + corrected[end:]
+                    accepted_count += 1
+            elif off in rejected:
                 rejected_count += 1
+            else:
+                # Accept a per-offset map ({'4': 'accept'}) only for backward
+                # compatibility with tests that still pass that shape directly.
+                decision = decisions.get(str(off)) if isinstance(decisions, dict) else None
+                if decision == "accept":
+                    after = pending_item.get("after", "")
+                    if isinstance(after, str) and after:
+                        corrected = corrected[:off] + after + corrected[end:]
+                        accepted_count += 1
+                elif decision == "reject":
+                    rejected_count += 1
         out.append({
             "question": r.get("question"),
             "summary": corrected,
