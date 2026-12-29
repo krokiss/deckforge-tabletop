@@ -2364,6 +2364,16 @@ class Handler(BaseHTTPRequestHandler):
                 "aar_version": AAR_VERSION,
             }
             result = store.add_completed_exercise(exercise_data)
+            # Run the transcript review on the server right after the save, so
+            # grammar drafts are ready when a person opens the review window.
+            # This stays server-side; the browser never runs LanguageTool.
+            try:
+                history_path = store.completed_exercise_path(result.get("id"))
+                if history_path:
+                    import transcript_review as tr
+                    tr.run_review(history_path)
+            except Exception as exc:  # noqa: BLE001 - never block the exercise save
+                print("[server] transcript review failed: %s" % exc, file=sys.stderr)
             notetaker.NOTETAKER.stop("completed", b.get("deckId"))
             self._json(201, result)
         else:
