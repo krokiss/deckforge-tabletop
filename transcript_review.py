@@ -365,7 +365,8 @@ def run_review(history_path):
 
     question_reviews = question_summaries(slides, transcript, live_responses, proofreader)
 
-    finalized_reviews = _finalize_reviews(question_reviews, {})
+    decisions = load_grammar_decisions(history_path)
+    finalized_reviews = _finalize_reviews(question_reviews, decisions)
 
     full_html, build_err = server.build_afteraction(
         history.get("name"), slides, live_responses,
@@ -386,6 +387,7 @@ def run_review(history_path):
         "curated_summary": curated_summary,
         "question_reviews": question_reviews,
         "finalized_reviews": finalized_reviews,
+        "grammar_decisions": decisions,
         "audit": audit,
     }
 
@@ -520,6 +522,22 @@ def _now_iso():
 
 
 
+def load_grammar_decisions(history_path):
+    """Read the saved human accept/reject decisions for one history file."""
+    path = os.path.splitext(history_path)[0] + ".grammar_decisions.json"
+    try:
+        with open(path, encoding="utf-8") as fh:
+            data = json.load(fh)
+    except (OSError, ValueError):
+        return {"accept": [], "reject": []}
+    if not isinstance(data, dict):
+        return {"accept": [], "reject": []}
+    return {
+        "accept": list(data.get("accept") or []),
+        "reject": list(data.get("reject") or []),
+    }
+
+
 def record_grammar_decisions(history_path, accepted, rejected):
     """Write the human accept/reject decision for a reviewed history.
 
@@ -549,6 +567,8 @@ def main():
     ap.add_argument("history", nargs="?", help="path to a history JSON file")
     ap.add_argument("--summary", action="store_true", help="print curated summary only")
     ap.add_argument("--audit", action="store_true", help="print audit checklist only")
+    # Accept/reject decisions are recorded by the app review modal or by
+    # calling record_grammar_decisions; this CLI never edits them by hand.
     args = ap.parse_args()
 
     if not args.history:

@@ -2213,6 +2213,24 @@ class Handler(BaseHTTPRequestHandler):
                 self._send(200, payload, headers={
                     "Content-Disposition": "attachment; filename=deckforge-history-%s.json" % time.strftime("%Y-%m-%d"),
                 })
+            elif path.startswith("/api/completed-exercises/") and path.endswith("/review"):
+                eid = path[len("/api/completed-exercises/"):-len("/review")].strip("/")
+                history_path = store.completed_exercise_path(eid)
+                if not history_path:
+                    self._json(404, {"error": "exercise not found"})
+                else:
+                    import transcript_review as tr
+                    sidecar_path = os.path.splitext(history_path)[0] + ".reviewed.json"
+                    if os.path.isfile(sidecar_path):
+                        with open(sidecar_path, encoding="utf-8") as f:
+                            sidecar = json.load(f)
+                    else:
+                        sidecar = tr.run_review(history_path)
+                    self._json(200, {
+                        "history": os.path.basename(history_path),
+                        "sidecar": sidecar,
+                        "decisions": tr.load_grammar_decisions(history_path),
+                    })
             elif path.startswith("/api/completed-exercises/"):
                 eid = path.rsplit("/", 1)[-1]
                 ex = store.get_completed_exercise(eid)
@@ -2307,6 +2325,26 @@ class Handler(BaseHTTPRequestHandler):
         elif path == "/api/notetaker/stop":
             b = self._body()
             self._json(200, notetaker.NOTETAKER.stop(b.get("reason") or "closed", b.get("deckId")))
+        elif re.match(r"^/api/completed-exercises/([^/]+)/grammar-decisions$", path):
+            eid = re.match(r"^/api/completed-exercises/([^/]+)/grammar-decisions$", path).group(1)
+            history_path = store.completed_exercise_path(eid)
+            if not history_path:
+                self._json(404, {"error": "exercise not found"})
+                return
+            b = self._body()
+            accept = b.get("accept") or []
+            reject = b.get("reject") or []
+            if not isinstance(accept, list) or not isinstance(reject, list):
+                self._json(400, {"error": "accept and reject must be lists of offsets"})
+                return
+            import transcript_review as tr
+            tr.record_grammar_decisions(history_path, accept, reject)
+            sidecar = tr.run_review(history_path)
+            self._json(200, {
+                "history": os.path.basename(history_path),
+                "sidecar": sidecar,
+                "decisions": tr.load_grammar_decisions(history_path),
+            })
         elif path == "/api/completed-exercises":
             b = self._body()
             # Save the completed exercise with its data, responses, and completion date

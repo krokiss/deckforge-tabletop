@@ -2306,6 +2306,9 @@ function renderDashboard() {
                 <svg viewBox="0 0 16 16" width="12" height="12"><path d="M8 2v8M4.5 7L8 10.5 11.5 7" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/><path d="M2.5 12.5h11" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
                 Transcript
               </button>
+              <button class="dash-download" onclick="openGrammarReview('${ex.id}')" title="Review grammar drafts and accept or reject them">
+                Review
+              </button>
               <button class="dash-delete" onclick="deleteExercise('${ex.id}')" title="Remove this run from history">
                 <svg viewBox="0 0 16 16" width="12" height="12"><path d="M3 4.5h10M6.5 4.5V3h3v1.5M4.5 4.5l.6 8h5.8l.6-8M4 4.5l.6 8h6.8l.6-8" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg>
                 Delete
@@ -2451,6 +2454,112 @@ function downloadNotesForExercise(exerciseId) {
                    exercise.notes, 'text/markdown;charset=utf-8');
   showToast('Notes downloaded: ' + exercise.name);
 }
+
+/* ============================================================
+   Grammar review modal (accept/reject drafts)
+   ============================================================ */
+let reviewState = { exerciseId: null, data: null };
+
+async function openGrammarReview(exerciseId) {
+  const modal = document.getElementById('review-modal');
+  const body = document.getElementById('review-body');
+  if (!modal || !body) return;
+  modal.hidden = false;
+  body.innerHTML = '<p>Loading review...</p>';
+  try {
+    const data = await api('/api/completed-exercises/' + encodeURIComponent(exerciseId) + '/review');
+    reviewState = { exerciseId, data };
+    renderGrammarReview();
+  } catch (e) {
+    body.innerHTML = '<p class="err-text">Could not load review: ' + esc(e.message) + '</p>';
+  }
+}
+
+function closeGrammarReview() {
+  const modal = document.getElementById('review-modal');
+  if (modal) modal.hidden = true;
+  reviewState = { exerciseId: null, data: null };
+}
+
+function _grammarDecisionFor(decisions, offset) {
+  const accept = (decisions && decisions.accept) || [];
+  const reject = (decisions && decisions.reject) || [];
+  if (accept.map(Number).includes(offset)) return 'accept';
+  if (reject.map(Number).includes(offset)) return 'reject';
+  return '';
+}
+
+function renderGrammarReview() {
+  const body = document.getElementById('review-body');
+  if (!body || !reviewState.data) return;
+  const sidecar = reviewState.data.sidecar || {};
+  const questions = sidecar.question_reviews || [];
+  const audit = sidecar.audit || {};
+  const decisions = reviewState.data.decisions || {};
+  const notes = audit.notes || [];
+  let html = `<p class="review-audit ${audit.pass ? 'ok' : 'bad'}">Audit: ${audit.pass ? 'ready' : 'not ready'}${notes.length ? ' - ' + esc(notes.join(' ')) : ''}</p>`;
+  let pendingCount = 0;
+  questions.forEach(q => {
+    const pending = q.pending || [];
+    if (!pending.length) return;
+    pendingCount += pending.length;
+    html += `<div class="review-q"><h3>${esc(q.question || 'Question')}</h3>`;
+    html += `<p class="review-summary">${esc(q.summary || '')}</p>`;
+    pending.forEach(p => {
+      const d = _grammarDecisionFor(decisions, Number(p.offset));
+      html += `<div class="review-issue">
+        <div class="review-change"><span class="review-before">${esc(p.before || '')}</span> &rarr; <span class="review-after">${esc(p.after || '')}</span></div>
+        <div class="review-rule">${esc(p.rule || '')}</div>
+        <div class="review-actions">
+          <button class="btn small ${d === 'accept' ? 'primary' : 'ghost'}" onclick="setGrammarDecision(${Number(p.offset)}, 'accept')">Accept</button>
+          <button class="btn small ${d === 'reject' ? 'primary' : 'ghost'}" onclick="setGrammarDecision(${Number(p.offset)}, 'reject')">Reject</button>
+        </div>
+      </div>`;
+    });
+    html += '</div>';
+  });
+  if (!pendingCount) {
+    html += '<p>No grammar drafts to review for this record. Drafts appear when the grammar checker finds a correction.</p>';
+  }
+  html += `<div class="review-footer"><button class="btn primary small" onclick="saveGrammarDecisions()" ${pendingCount ? '' : 'disabled'}>Save decisions</button></div>`;
+  body.innerHTML = html;
+}
+
+function setGrammarDecision(offset, decision) {
+  if (!reviewState.data) return;
+  const dec = reviewState.data.decisions || { accept: [], reject: [] };
+  const accept = new Set((dec.accept || []).map(Number));
+  const reject = new Set((dec.reject || []).map(Number));
+  const wasSame = (decision === 'accept' && accept.has(offset)) || (decision === 'reject' && reject.has(offset));
+  accept.delete(offset);
+  reject.delete(offset);
+  if (!wasSame && decision === 'accept') accept.add(offset);
+  if (!wasSame && decision === 'reject') reject.add(offset);
+  dec.accept = [...accept].sort((a, b) => a - b);
+  dec.reject = [...reject].sort((a, b) => a - b);
+  reviewState.data.decisions = dec;
+  renderGrammarReview();
+}
+
+async function saveGrammarDecisions() {
+  if (!reviewState.data) return;
+  const dec = reviewState.data.decisions || {};
+  try {
+    const data = await api('/api/completed-exercises/' + encodeURIComponent(reviewState.exerciseId) + '/grammar-decisions', {
+      method: 'POST',
+      body: JSON.stringify({ accept: dec.accept || [], reject: dec.reject || [] }),
+    });
+    reviewState.data = data;
+    renderGrammarReview();
+    showToast('Grammar decisions saved');
+  } catch (e) {
+    showToast('Could not save decisions: ' + e.message, true);
+  }
+}
+
+document.getElementById('review-modal') && document.getElementById('review-modal').addEventListener('click', (e) => {
+  if (e.target.id === 'review-modal') closeGrammarReview();
+});
 
 function showDashboard() {
   els.scenarioLib && (els.scenarioLib.hidden = true);
