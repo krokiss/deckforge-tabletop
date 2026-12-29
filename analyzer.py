@@ -1084,6 +1084,16 @@ def capture_question_responses(slides, transcript, live_responses=None, curated=
                 allm = entry.get("all") or []
                 anym = entry.get("any") or []
                 speech = entry.get("speech") or []
+                # Prefer an explicit question/label match when curated data
+                # carries one (draft_curated.py emits a "question" field).
+                qref = entry.get("question") or entry.get("label") or entry.get("q")
+                if qref:
+                    if str(qref).strip().lower() != q["label"].strip().lower():
+                        continue
+                    if speech and not any(w.lower() in speech_text.lower() for w in speech):
+                        continue
+                    fact = entry.get("text") or ""
+                    break
                 ql = q["label"].lower()
                 ok = all(m.lower() in ql for m in allm)
                 if anym:
