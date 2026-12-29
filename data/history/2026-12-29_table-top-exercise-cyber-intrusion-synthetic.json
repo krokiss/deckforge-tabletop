@@ -1,0 +1,633 @@
+{
+ "deck_id": "cyber-intrusion",
+ "name": "Cyber-Intrusion",
+ "deck_name": "Cyber-Intrusion",
+ "completed_date": "2026-12-29",
+ "live_responses": {},
+ "injects": [],
+ "slides": [
+  {
+   "name": "Title",
+   "layout": "title",
+   "body": "# Table Top Exercise\n\n## {{scenario.title}}\n\n{{scenario.kicker}}",
+   "data": {
+    "scenario": {
+     "title": "Cyber-Intrusion",
+     "kicker": "Cyber Incident Tabletop · ISO/IEC 27001:2022 & ISO/IEC 27002:2022 · Information Technology · Intermediate · 90 minutes · Facilitated discussion"
+    }
+   }
+  },
+  {
+   "name": "Objectives & ground rules",
+   "layout": "content",
+   "body": "## {{objectives.title}}\n\n{{#each objectives.items}}\n- {{this}}\n{{/each}}\n\n**Ground rules:** {{ground_rules}}",
+   "data": {
+    "objectives": {
+     "title": "Objectives & ground rules",
+     "items": [
+      "Test detection and response when client data is at stake",
+      "Map every decision to an ISO/IEC 27001:2022 Annex A control",
+      "Expose gaps in monitoring, access and segmentation",
+      "Leave with an after-action list with owners and dates"
+     ]
+    },
+    "ground_rules": "Stay in role. No wrong answers — this is a discussion, not a test. Call out what you don't know. Every decision gets an Annex A control."
+   }
+  },
+  {
+   "name": "Scenario background",
+   "layout": "content",
+   "body": "## Scenario background\n\n**Organisation:** {{company.profile}}\n\n**ISO/IEC 27001 scope:** {{iso_scope}}\n\n**Key systems:**\n{{#each systems}}\n- {{this}}\n{{/each}}\n\n**Setting:** {{setting}}",
+   "data": {
+    "company": {
+     "profile": "ISO/IEC 27001-certified BPO providing finance & accounting services to 8 clients"
+    },
+    "iso_scope": "Finance & accounting services delivered over client portals and a corporate VPN",
+    "systems": [
+     "VPN gateway",
+     "Active Directory domain",
+     "Client finance portals",
+     "SIEM & PAM",
+     "Email"
+    ],
+    "setting": "Tuesday 08:30, with the quarterly finance close underway for two clients."
+   }
+  },
+  {
+   "name": "Roles",
+   "layout": "content",
+   "body": "## Roles & responsibilities\n\n| Role | Owner | Key concerns |\n|------|-------|--------------|\n{{#each roles}}\n| {{role}} | {{owner}} | {{concern}} |\n{{/each}}",
+   "data": {
+    "roles": [
+     {
+      "role": "Corporate Security",
+      "owner": "Security",
+      "concern": "Information & privacy security (A.5.x, A.8.2)"
+     },
+     {
+      "role": "IT Server & System Team",
+      "owner": "Infrastructure",
+      "concern": "Servers, systems, recovery (A.8.13)"
+     },
+     {
+      "role": "IT Desktop Team",
+      "owner": "End-user computing",
+      "concern": "Endpoints, patching, user access (A.8.7, A.8.8)"
+     },
+     {
+      "role": "IT Network Team",
+      "owner": "Networking",
+      "concern": "Connectivity, segmentation, VPN (A.8.20, A.8.31)"
+     },
+     {
+      "role": "Compliance",
+      "owner": "Legal & Compliance",
+      "concern": "Legal & compliance concerns (A.5.20, A.5.34)"
+     },
+     {
+      "role": "Human Resources",
+      "owner": "HR",
+      "concern": "Employee policies & violations (A.6.1, A.6.3)"
+     },
+     {
+      "role": "Workforce Management",
+      "owner": "WFM",
+      "concern": "Forecasting, scheduling, attendance (A.8.6, A.6.1)"
+     },
+     {
+      "role": "Marketing",
+      "owner": "Corporate communications",
+      "concern": "Official corporate press statements (A.5.20)"
+     },
+     {
+      "role": "Executive Leadership",
+      "owner": "C-suite",
+      "concern": "Executive decision-making (A.5.24)"
+     }
+    ]
+   }
+  },
+  {
+   "name": "Inject #1 — VPN anomaly detected",
+   "layout": "section",
+   "body": "# Inject #1 — {{title}}\n\n**{{time}}** — {{detail}}\n\n> {{prompt}}\n\n### Initial Observations\n{{observation}}",
+   "data": {
+    "number": 1,
+    "time": "08:15",
+    "title": "VPN anomaly detected",
+    "detail": "VPN login anomaly detected from unusual IP address outside business hours.",
+    "prompt": "Team Response — Critical decision point",
+    "observation": ""
+   }
+  },
+  {
+   "name": "Decision A — Initial response",
+   "layout": "content",
+   "body": "## Decision A — Initial response\n\n{{#each pairs}}\n### Q{{@number}}. {{question | raw}}\n\n> **Team Response:** {{response}}\n\n{{/each}}\n\n**Timebox:** {{timebox}}",
+   "data": {
+    "pairs": [
+     {
+      "question": "Who leads the response, and what is the escalation trigger? (A.5.24)",
+      "response": ""
+     },
+     {
+      "question": "Do you isolate the VPN and revoke the shadow account now — what breaks? (A.8.2, A.8.3)",
+      "response": ""
+     },
+     {
+      "question": "How do you preserve evidence when logging was disabled? (A.8.15, A.5.28)",
+      "response": ""
+     },
+     {
+      "question": "Which clients are told today, and what does the contract require? (A.5.20)",
+      "response": ""
+     }
+    ],
+    "timebox": "15 minutes"
+   }
+  },
+  {
+   "name": "Inject #2 — New admin accounts created",
+   "layout": "section",
+   "body": "# Inject #2 — {{title}}\n\n**{{time}}** — {{detail}}\n\n> {{prompt}}\n\n### Initial Observations\n{{observation}}",
+   "data": {
+    "number": 2,
+    "time": "08:30",
+    "title": "New admin accounts created",
+    "detail": "New admin accounts created on domain controllers by unauthorized user.",
+    "prompt": "Team Response — Critical decision point",
+    "observation": ""
+   }
+  },
+  {
+   "name": "Inject #3 — Logs disabled on DC",
+   "layout": "section",
+   "body": "# Inject #3 — {{title}}\n\n**{{time}}** — {{detail}}\n\n> {{prompt}}\n\n### Initial Observations\n{{observation}}",
+   "data": {
+    "number": 3,
+    "time": "08:45",
+    "title": "Logs disabled on DC",
+    "detail": "Logs disabled on domain controller, forensic evidence at risk.",
+    "prompt": "Team Response — Critical decision point",
+    "observation": ""
+   }
+  },
+  {
+   "name": "Decision B — Impact",
+   "layout": "content",
+   "body": "## Decision B — Impact\n\n{{#each pairs}}\n### Q{{@number}}. {{question | raw}}\n\n> **Team Response:** {{response}}\n\n{{/each}}\n\n**Timebox:** {{timebox}}",
+   "data": {
+    "pairs": [
+     {
+      "question": "How do you isolate the client environments from each other? (A.8.31)",
+      "response": ""
+     },
+     {
+      "question": "Do you force password resets and terminate sessions across the fleet? (A.8.3, A.8.5)",
+      "response": ""
+     },
+     {
+      "question": "How do you restore logging and prove the timeline is trustworthy? (A.8.15, A.8.16)",
+      "response": ""
+     },
+     {
+      "question": "What breach-notification duties apply to the finance data? (A.5.24, compliance)",
+      "response": ""
+     }
+    ],
+    "timebox": "20 minutes"
+   }
+  },
+  {
+   "name": "Discussion Summary",
+   "layout": "content",
+   "body": "## Discussion Summary\n\n### Injects\n{{#each injects}}\n**{{inject}}** ({{time}})\n> {{detail}}\n\n{{/each}}\n\n### Decision Points\n{{#each decisions}}\n**{{decision}}**\n{{#each responses}}\n- {{this}}\n{{/each}}\n\n{{/each}}",
+   "data": {
+    "injects": [
+     {
+      "inject": "Inject #1 — VPN anomaly detected",
+      "time": "08:15",
+      "detail": "VPN login anomaly detected from unusual IP address outside business hours."
+     },
+     {
+      "inject": "Inject #2 — New admin accounts created",
+      "time": "08:30",
+      "detail": "New admin accounts created on domain controllers by unauthorized user."
+     },
+     {
+      "inject": "Inject #3 — Logs disabled on DC",
+      "time": "08:45",
+      "detail": "Logs disabled on domain controller, forensic evidence at risk."
+     }
+    ],
+    "decisions": [
+     {
+      "decision": "Decision A — Initial response",
+      "responses": [
+       "",
+       "",
+       "",
+       ""
+      ]
+     },
+     {
+      "decision": "Decision B — Impact",
+      "responses": [
+       "",
+       "",
+       "",
+       ""
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "name": "ISO/IEC 27001 clause map",
+   "layout": "content",
+   "body": "## Aligning decisions to ISO/IEC 27001\n\n| Decision | ISO/IEC 27001:2022 control | ISO/IEC 27002:2022 guidance |\n|----------|----------------------------|-----------------------------|\n{{#each clause_map}}\n| {{decision}} | {{control}} | {{guidance}} |\n{{/each}}\n\n*ISO/IEC 27002:2022 is the code of practice that guides implementation of the Annex A controls referenced above.*",
+   "data": {
+    "clause_map": [
+     {
+      "decision": "Isolate VPN & domain",
+      "control": "A.8.2 · Privileged access rights",
+      "guidance": "Restrict and review admin access (27002 §8.2)"
+     },
+     {
+      "decision": "Revoke shadow accounts",
+      "control": "A.8.3 · Access restriction",
+      "guidance": "Remove unauthorised access (27002 §8.3)"
+     },
+     {
+      "decision": "Preserve evidence",
+      "control": "A.5.28 · Evidence collection",
+      "guidance": "Chain of custody despite disabled logs (27002 §5.28)"
+     },
+     {
+      "decision": "Client notification",
+      "control": "A.5.20 · Supplier agreements",
+      "guidance": "Contractual notification terms (27002 §5.20)"
+     },
+     {
+      "decision": "Restore logging & monitoring",
+      "control": "A.8.15 / A.8.16 · Logging & monitoring",
+      "guidance": "Rebuild a trustworthy audit trail (27002 §8.15–8.16)"
+     },
+     {
+      "decision": "Lessons learned",
+      "control": "A.5.27 / A.5.28 · Learning & evidence",
+      "guidance": "Improve controls from the incident (27002 §5.27–5.28)"
+     }
+    ]
+   }
+  },
+  {
+   "name": "Hotwash",
+   "layout": "section",
+   "body": "# Hotwash\n\n{{text}}",
+   "data": {
+    "text": "How fast could we detect a shadow admin? What would a clean AD baseline look like tomorrow?"
+   }
+  },
+  {
+   "name": "After Action Executive Summary",
+   "layout": "content",
+   "body": "## After Action Executive Summary\n\n**Exercise:** {{exercise.name}}\n**Date:** {{exercise.date | default:\"—\"}}\n**Participants:** {{participants | default:\"—\"}}\n\n### Summary\n{{story}}\n\n### Exercise highlights\n{{#each highlights}}\n- {{this}}\n{{/each}}\n\n### Discussion Summary\n{{#each discussion.injects}}\n**{{inject}}** ({{time}})\n> {{detail}}\n\n{{/each}}\n{{#each discussion.decisions}}\n**{{decision}}**\n{{#each responses}}\n- {{this}}\n{{/each}}\n\n{{/each}}\n\n### Lessons learned\n{{#each lessons}}\n- {{this}}\n{{/each}}\n\n### Recommendations\n{{#each recommendations}}\n- {{this}}\n{{/each}}\n\n### Corrective & Preventive Actions (CAPA)\n| Action | Type | Owner | Due |\n|---|---|---|---|\n{{#each capa}}\n| {{item}} | {{type}} | {{owner}} | {{due}} |\n{{/each}}",
+   "data": {
+    "exercise": {
+     "name": "Cyber-Intrusion",
+     "date": ""
+    },
+    "participants": "Corporate Security, IT Server & System Team, IT Desktop Team, IT Network Team, Compliance, Human Resources, Workforce Management, Marketing, Executive Leadership",
+    "highlights": [
+     "Shadow admin accounts were identified and revoked within the first hour",
+     "Logging-disabled events were traced through vendor and domain logs",
+     "Client finance portals were isolated from the domain before the close window"
+    ],
+    "lessons": [
+     "Disabled-logging events need a dedicated alert, not a post-mortem finding",
+     "Privileged access review should cover service accounts, not just people",
+     "The finance-close window needs a pre-agreed isolation plan"
+    ],
+    "story": "Tuesday 08:30, with the quarterly finance close underway for two clients. The exercise unfolded through the following injects: At 08:15, VPN anomaly detected — VPN login anomaly detected from unusual IP address outside business hours. At 08:30, New admin accounts created — New admin accounts created on domain controllers by unauthorized user. At 08:45, Logs disabled on DC — Logs disabled on domain controller, forensic evidence at risk. The hotwash closed on a single question: How fast could we detect a shadow admin? What would a clean AD baseline look like tomorrow? Every decision was mapped to an ISO/IEC 27001:2022 Annex A control, and the exercise ended with a set of owned follow-up actions.",
+    "discussion": {
+     "injects": [
+      {
+       "inject": "Inject #1 — VPN anomaly detected",
+       "time": "08:15",
+       "detail": "VPN login anomaly detected from unusual IP address outside business hours."
+      },
+      {
+       "inject": "Inject #2 — New admin accounts created",
+       "time": "08:30",
+       "detail": "New admin accounts created on domain controllers by unauthorized user."
+      },
+      {
+       "inject": "Inject #3 — Logs disabled on DC",
+       "time": "08:45",
+       "detail": "Logs disabled on domain controller, forensic evidence at risk."
+      }
+     ],
+     "decisions": [
+      {
+       "decision": "Decision A — Initial response",
+       "responses": [
+        "",
+        "",
+        "",
+        ""
+       ]
+      },
+      {
+       "decision": "Decision B — Impact",
+       "responses": [
+        "",
+        "",
+        "",
+        ""
+       ]
+      }
+     ]
+    },
+    "recommendations": [
+     "Prioritise: Roll out PAM for all admin access (A.8.2) — owner: Corporate Security.",
+     "Prioritise: Alert on logging-disabled events (A.8.15) — owner: Corporate Security.",
+     "Prioritise: Enforce MFA on the VPN (A.8.5) — owner: Corporate Security.",
+     "Prioritise: Rebaseline AD accounts and configuration (A.8.9) — owner: Corporate Security."
+    ],
+    "capa": [
+     {
+      "item": "Roll out PAM for all admin access (A.8.2)",
+      "type": "Corrective",
+      "owner": "Corporate Security",
+      "due": "30 days",
+      "target": "0–30 days",
+      "framework_focus": "ISO/IEC 27001:2022 A.8.2",
+      "evidence": "Implementation evidence, validation test result and owner sign-off."
+     },
+     {
+      "item": "Alert on logging-disabled events (A.8.15)",
+      "type": "Preventive",
+      "owner": "Corporate Security",
+      "due": "30 days",
+      "target": "0–30 days",
+      "framework_focus": "ISO/IEC 27001:2022 A.8.15",
+      "evidence": "Approved procedure, test evidence and review log; closure reviewed at management review."
+     },
+     {
+      "item": "Enforce MFA on the VPN (A.8.5)",
+      "type": "Corrective",
+      "owner": "Corporate Security",
+      "due": "30 days",
+      "target": "0–30 days",
+      "framework_focus": "ISO/IEC 27001:2022 A.8.5",
+      "evidence": "Implementation evidence, validation test result and owner sign-off."
+     },
+     {
+      "item": "Rebaseline AD accounts and configuration (A.8.9)",
+      "type": "Corrective",
+      "owner": "Corporate Security",
+      "due": "30 days",
+      "target": "0–30 days",
+      "framework_focus": "ISO/IEC 27001:2022 A.8.9",
+      "evidence": "Implementation evidence, validation test result and owner sign-off."
+     }
+    ],
+    "meta": {
+     "prepared_for": "Corporate Security, IT Server & System Team, IT Desktop Team, IT Network Team, Compliance, Human Resources, Workforce Management, Marketing, Executive Leadership",
+     "prepared_date": "2026-08-17",
+     "source_document": "",
+     "status": "Executive summary and audit-readiness control alignment; not a certification opinion",
+     "framework": "SOC 2 Trust Services Criteria | TISAX AL3 / VDA ISA | ISO/IEC 27001:2022 and ISO/IEC 27002:2022",
+     "reference": "AICPA 2017 Trust Services Criteria with revised points of focus (2022); ENX/VDA TISAX Participant Handbook v2.8 and ISA 6.0.3; ISO/IEC 27001:2022; ISO/IEC 27002:2022."
+    },
+    "executive_assessment": "The team should complete scoring from the exercise transcript. Expected strengths to verify: containment, escalation, evidence preservation and coordination. Expected gaps to verify: credential-rotation decisiveness, formal evidence handling, notification criteria, recovery validation and audit-ready documentation.",
+    "score": {
+     "score": "To be scored",
+     "rating": "To be rated",
+     "risk": "High until CAPA closure",
+     "priority": "To be confirmed after scoring"
+    },
+    "capability": [
+     {
+      "domain": "Detection and Triage",
+      "score": "To be scored",
+      "assessment": "Record initial recognition, severity classification, incident commander, scribe and time-stamped decision log from the exercise transcript."
+     },
+     {
+      "domain": "Containment and Eradication",
+      "score": "To be scored",
+      "assessment": "Assess isolation, session revocation, account disablement, blocking and persistence removal from the exercise transcript."
+     },
+     {
+      "domain": "Investigation and Forensics",
+      "score": "To be scored",
+      "assessment": "Assess threat hunting, evidence preservation and chain of custody from the exercise transcript."
+     },
+     {
+      "domain": "Communication and Coordination",
+      "score": "To be scored",
+      "assessment": "Assess stakeholder cadence, legal notification thresholds and service-desk scripts from the exercise transcript."
+     },
+     {
+      "domain": "Recovery and Lessons Learned",
+      "score": "To be scored",
+      "assessment": "Assess recovery validation, credential rotation completion and lessons-learned closure from the exercise transcript."
+     }
+    ],
+    "framework_alignment": [
+     {
+      "theme": "Governance, roles, escalation, secure communications",
+      "soc2": "CC1, CC2, CC5, CC7",
+      "tisax": "ISMS governance, incident management, AL3 interview/evidence readiness",
+      "iso": "Clauses 5, 6, 7, 8; 5.2, 5.24, 5.25, 5.26, 5.27, 5.37"
+     },
+     {
+      "theme": "Identity, privileged access, rogue account disablement, remote access",
+      "soc2": "CC6.1–CC6.8, CC7.2–CC7.4",
+      "tisax": "Identity and access management, privileged access, remote access control",
+      "iso": "5.15, 5.16, 5.17, 5.18, 8.2, 8.3, 8.5"
+     },
+     {
+      "theme": "Monitoring, logging, detection, threat hunting, C2 blocking",
+      "soc2": "CC3, CC4, CC6, CC7",
+      "tisax": "IT operations and network security; monitoring and event handling",
+      "iso": "5.7, 8.15, 8.16, 8.20, 8.21, 8.22"
+     },
+     {
+      "theme": "Malware, persistence, unusual services, vulnerability analysis",
+      "soc2": "CC7.2, CC7.3, CC7.4, CC8",
+      "tisax": "Secure operations, endpoint protection, vulnerability management",
+      "iso": "8.7, 8.8, 8.9, 8.19, 8.32"
+     },
+     {
+      "theme": "Data exfiltration, staging files, provider engagement, legal review",
+      "soc2": "C1, P criteria if personal data in scope; CC7",
+      "tisax": "Information classification, protection of confidential information, incident handling",
+      "iso": "5.12, 5.13, 5.14, 5.31, 5.33, 5.34"
+     },
+     {
+      "theme": "Forensic snapshots, evidence preservation, insider investigation",
+      "soc2": "CC7.4, CC7.5, CC9",
+      "tisax": "Incident evidence and AL3 verification artifacts",
+      "iso": "5.24, 5.26, 5.28, 5.30"
+     },
+     {
+      "theme": "Recovery validation, lessons learned, CAPA tracking, future tabletop testing",
+      "soc2": "CC4, CC7.5, A1.2/A1.3",
+      "tisax": "Business continuity and continual improvement",
+      "iso": "5.27, 5.29, 5.30, 8.13, Clause 9, Clause 10"
+     }
+    ],
+    "kpis": [
+     {
+      "kpi": "Mean time to triage high-severity identity incident",
+      "target": "< 15 minutes"
+     },
+     {
+      "kpi": "Time to revoke all active remote sessions for compromised scope",
+      "target": "< 15 minutes after declaration"
+     },
+     {
+      "kpi": "Time to disable confirmed rogue or suspicious privileged accounts",
+      "target": "< 30 minutes"
+     },
+     {
+      "kpi": "Time to complete privileged credential rotation plan",
+      "target": "< 24 hours for highest-risk credentials"
+     },
+     {
+      "kpi": "Coverage of critical AD/VPN logs into SIEM",
+      "target": "≥ 95% of in-scope assets"
+     },
+     {
+      "kpi": "Percentage of privileged accounts under MFA/PAM/JIT control",
+      "target": "≥ 98%"
+     },
+     {
+      "kpi": "Time to complete initial data-exfiltration impact assessment",
+      "target": "< 24 hours"
+     },
+     {
+      "kpi": "CAPA closure by committed date",
+      "target": "≥ 90% on time"
+     },
+     {
+      "kpi": "Follow-up tabletop exercise score",
+      "target": "≥ 22/25"
+     }
+    ],
+    "decisions": [
+     "Approve a funded remediation program for identity containment, privileged access hardening, exfiltration monitoring, and forensic readiness.",
+     "Designate a single executive owner for CAPA governance and monthly reporting until all high-priority items are closed and validated.",
+     "Direct Corporate Security, Legal, HR, Compliance, and IT to finalize breach-notification and insider-threat decision matrices within 30 days.",
+     "Require a follow-up tabletop exercise within 180 days using the same scoring model and evidence pack requirements."
+    ],
+    "evidence": [
+     "Incident declaration, severity classification, commander assignment, scribe notes, and time-stamped decision log.",
+     "Isolation, session revocation, account disablement, privileged access review, and credential rotation evidence.",
+     "SIEM/EDR queries, IOC lists, block rules, firewall approvals, threat-hunting notes, malware analysis, and eradication evidence.",
+     "Impact assessment, data classification, DLP/CASB alerts, provider notes, legal/privacy decision logs, and notification determinations.",
+     "Forensic and insider evidence: device recall, images, storage snapshots, chain of custody, HR/legal coordination, and closure rationale.",
+     "Recovery and improvement evidence: clean-reconnect approvals, backup/restore validation, persistence re-scan, RCA, CAPA closure, and management review."
+    ],
+    "roadmap": [
+     {
+      "period": "0–30 days",
+      "milestones": "Assign owners; publish war-room RACI; approve containment thresholds; update legal/privacy notification matrix; complete privileged-account inventory; implement priority SIEM alerts."
+     },
+     {
+      "period": "30–90 days",
+      "milestones": "Deploy or tune PAM/JIT controls; complete detection engineering; exercise exfiltration response; execute forensic evidence tabletop."
+     },
+     {
+      "period": "90–180 days",
+      "milestones": "Validate recovery gates and restore drills; run follow-up tabletop; close CAPA evidence; update control narratives and evidence repository."
+     }
+    ]
+   }
+  },
+  {
+   "name": "After-action review",
+   "layout": "content",
+   "body": "## After-action review\n\n{{#each actions}}\n- **{{item}}** — owner: {{owner}}\n{{/each}}\n\n**Next step:** {{next_step}}",
+   "data": {
+    "actions": [
+     {
+      "item": "Roll out PAM for all admin access (A.8.2)",
+      "owner": "Corporate Security"
+     },
+     {
+      "item": "Alert on logging-disabled events (A.8.15)",
+      "owner": "Corporate Security"
+     },
+     {
+      "item": "Enforce MFA on the VPN (A.8.5)",
+      "owner": "Corporate Security"
+     },
+     {
+      "item": "Rebaseline AD accounts and configuration (A.8.9)",
+      "owner": "Corporate Security"
+     }
+    ],
+    "next_step": "Incident review within 5 working days; AD controls into the internal audit programme."
+   }
+  }
+ ],
+ "transcript": [
+  {
+   "ts": "2026-12-29T10:00:00Z",
+   "text": "Okay, let's begin the Cyber-Intrusion tabletop exercise."
+  },
+  {
+   "ts": "2026-12-29T10:00:12Z",
+   "text": "Shadow admin accounts were identified and revoked within the first hour"
+  },
+  {
+   "ts": "2026-12-29T10:00:24Z",
+   "text": "Logging-disabled events were traced through vendor and domain logs"
+  },
+  {
+   "ts": "2026-12-29T10:00:36Z",
+   "text": "Client finance portals were isolated from the domain before the close window"
+  },
+  {
+   "ts": "2026-12-29T10:00:48Z",
+   "text": "Disabled-logging events need a dedicated alert, not a post-mortem finding"
+  },
+  {
+   "ts": "2026-12-29T10:01:00Z",
+   "text": "Privileged access review should cover service accounts, not just people"
+  },
+  {
+   "ts": "2026-12-29T10:01:12Z",
+   "text": "The finance-close window needs a pre-agreed isolation plan"
+  },
+  {
+   "ts": "2026-12-29T10:01:24Z",
+   "text": "For Team response, we would follow the documented procedure."
+  },
+  {
+   "ts": "2026-12-29T10:01:36Z",
+   "text": "For Q1. Who leads the response, and what is the escalation trigg, we would follow the documented procedure."
+  },
+  {
+   "ts": "2026-12-29T10:01:48Z",
+   "text": "For what breaks? (A.8.2, A.8.3), we would follow the documented procedure."
+  },
+  {
+   "ts": "2026-12-29T10:02:00Z",
+   "text": "For Q3. How do you preserve evidence when logging was disabled? , we would follow the documented procedure."
+  },
+  {
+   "ts": "2026-12-29T10:02:12Z",
+   "text": "For Q4. Which clients are told today, and what does the contract, we would follow the documented procedure."
+  }
+ ],
+ "notes": [],
+ "category": "INFORMATION TECHNOLOGY",
+ "run_type": "synthetic",
+ "is_test": true,
+ "completed_at": "2026-12-29T10:00:00Z",
+ "id": "cyber-intrusion-synthetic"
+}

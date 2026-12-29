@@ -16,3 +16,7 @@ jobs:
         run: python tests/validate_curated.py
       - name: Run offline tests
         run: python tests/test_aar_quality.py
+      - name: BO AAR regression check
+        run: python tests/bo_regression_check.py
+      - name: IT AAR regression check
+        run: python tests/it_regression_check.py
