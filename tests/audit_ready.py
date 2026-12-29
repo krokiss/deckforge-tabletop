@@ -16,6 +16,11 @@ This CI step fails when the audit checklist for any run reports:
 - a question with no captured response or summary
 - a rendered AAR with placeholder or uncaptured answer cells
 
+The rule applies only to records with aar_version >= 2 (the deck-first AAR).
+Older records (no aar_version, or version below 2) keep their legacy AAR
+format. The gate reports them as legacy and skips them, so it does not fail
+on history that is intentionally left unchanged.
+
 When run with --all, the step also re-checks sidecars that already exist. That
 is useful when the reviewer itself changes and older sidecars need a fresh pass.
 """
@@ -63,6 +68,23 @@ def review_history(history_path):
     return sidecar["audit"]
 
 
+def history_aar_version(history_path):
+    """Read the AAR version of a history record. Missing means legacy (0)."""
+    data = load_history(history_path)
+    raw = data.get("aar_version")
+    if raw is None:
+        raw = data.get("aarVersion")
+    try:
+        return int(raw or 0)
+    except (TypeError, ValueError):
+        return 0
+
+
+def is_legacy_version(version):
+    """Only version 2 and later use the deck-first AAR audit rule."""
+    return version < 2
+
+
 def aar_fails(audit):
     """Return (fails, reason) for the audit checklist."""
     if not audit.get("pass"):
@@ -91,15 +113,30 @@ def main(argv=None):
 
     failures = []
     total = len(names)
+    audited = 0
+    legacy = []
 
     for path in names:
         base = os.path.basename(path)
         try:
-            audit = review_history(path) if not args.all else review_history(path)
+            version = history_aar_version(path)
+        except Exception as exc:
+            failures.append((base, "cannot read history: %s" % exc))
+            print("[audit_ready] %s: FAIL - cannot read history: %s" % (base, exc))
+            continue
+
+        if is_legacy_version(version):
+            legacy.append((base, version))
+            print("[audit_ready] %s: legacy (aar_version=%d), skipped" % (base, version))
+            continue
+
+        try:
+            audit = review_history(path)
         except Exception as exc:
             failures.append((base, "review raised: %s" % exc))
             continue
 
+        audited += 1
         if audit.get("pass"):
             print("[audit_ready] %s: pass" % base)
             continue
@@ -112,7 +149,7 @@ def main(argv=None):
             print("[audit_ready] %s: pass" % base)
 
     print("")
-    print("audited %d history file(s)" % total)
+    print("audited %d version 2 history file(s); %d legacy record(s) skipped" % (audited, len(legacy)))
 
     if failures:
         print("audit-ready gate FAILED for %d file(s):" % len(failures))
@@ -120,7 +157,10 @@ def main(argv=None):
             print("  - %s: %s" % (base, reason))
         return 1
 
-    print("audit-ready gate passed: all reviewed AARs are audit-ready")
+    if audited == 0:
+        print("audit-ready gate passed: no version 2 AARs to audit (all %d record(s) are legacy)" % len(legacy))
+    else:
+        print("audit-ready gate passed: all reviewed AARs are audit-ready")
     return 0
 
 
