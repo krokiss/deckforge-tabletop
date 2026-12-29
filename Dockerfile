@@ -9,12 +9,11 @@ RUN apt-get update \
     && rm -rf /var/lib/apt/lists/* \
     && pip install --no-cache-dir language_tool_python==4.0.0
 
-# Download the LanguageTool language files at build time and keep them in the
-# image, so the live site can run grammar checks without downloading them on
-# every start.
-ENV LTP_JAR_DIR_PATH=/opt/languagetool
-RUN mkdir -p /opt/languagetool \
-    && python -c "import language_tool_python as lt; lt.LanguageTool('en-US').close()"
+# Download the LanguageTool files at build time into the default cache
+# folder, so the live site can run grammar checks without downloading them
+# on every start.
+ENV LTP_PATH=/opt/languagetool
+RUN python -c "import language_tool_python as lt; lt.LanguageTool('en-US').close()"
 
 COPY . .
 
