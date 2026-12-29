@@ -165,7 +165,8 @@ def question_summaries(slides, transcript, live_responses, proofreader):
     Returns a list of {question, summary, captured, written, spoken, issues,
     draft, pending}.
     """
-    rows = analyzer.capture_question_responses(slides, transcript, live_responses)
+    curated = _curated_for(_scenario_title(slides, None))
+    rows = analyzer.capture_question_responses(slides, transcript, live_responses, curated=curated)
     out = []
     for r in rows:
         summary = r.get("summary", "")
