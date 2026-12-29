@@ -23,9 +23,11 @@ The app keeps everything local. No text leaves this machine.
 """
 
 import argparse
+import glob
 import json
 import os
 import re
+import shutil
 import sys
 from datetime import datetime, timezone
 
@@ -36,6 +38,36 @@ if ROOT not in sys.path:
 import analyzer
 import scenarios
 import server
+
+
+def _ensure_java_on_path():
+    """Make the local JDK visible to LanguageTool when it is not on PATH yet.
+
+    A freshly installed JDK updates the Windows environment, but a server
+    process started before the install keeps the old PATH. Look in the usual
+    install folders and add the java bin folder for this process only.
+    """
+    if shutil.which("java"):
+        return True
+    roots = [os.environ.get("ProgramFiles"), os.environ.get("ProgramFiles(x86)"),
+             os.environ.get("LOCALAPPDATA")]
+    patterns = (
+        os.path.join("Eclipse Adoptium", "jdk*", "bin", "java.exe"),
+        os.path.join("Java", "jdk*", "bin", "java.exe"),
+        os.path.join("Programs", "Eclipse Adoptium", "jdk*", "bin", "java.exe"),
+    )
+    found = []
+    for root in roots:
+        if not root:
+            continue
+        for pat in patterns:
+            found.extend(glob.glob(os.path.join(root, pat)))
+    if not found:
+        return False
+    java_bin = os.path.dirname(sorted(found)[-1])
+    os.environ["PATH"] = java_bin + os.pathsep + os.environ.get("PATH", "")
+    os.environ.setdefault("JAVA_HOME", os.path.dirname(java_bin))
+    return True
 
 
 class Proofreader:
@@ -51,12 +83,13 @@ class Proofreader:
         self._tool = None
 
     def available(self):
-        return self._tool is not None
+        return bool(self._tool)
 
     def ensure(self):
         if self._tool is not None:
-            return True
+            return bool(self._tool)
         try:
+            _ensure_java_on_path()
             import language_tool_python as _lt
 
             self._tool = _lt.LanguageTool("en-US")
@@ -77,12 +110,16 @@ class Proofreader:
         out = []
         for m in matches:
             repl = getattr(m, "replacements", None) or []
+            rule = getattr(m, "ruleId", None) or getattr(m, "rule_id", "") or ""
+            length = getattr(m, "length", None)
+            if length is None:
+                length = getattr(m, "error_length", 0)
             out.append({
-                "rule": getattr(m, "ruleId", ""),
+                "rule": rule,
                 "message": getattr(m, "message", ""),
                 "replacements": list(repl) if repl else [],
                 "offset": int(getattr(m, "offset", 0) or 0),
-                "length": int(getattr(m, "length", 0) or 0),
+                "length": int(length or 0),
             })
         return out
 
@@ -122,11 +159,15 @@ class Proofreader:
         return draft, applied
 
     def close(self):
-        if getattr(self._tool, "is_enabled", None):
-            try:
-                self._tool.disable()
-            except Exception:
-                pass
+        if self._tool:
+            for method in ("close", "disable"):
+                fn = getattr(self._tool, method, None)
+                if callable(fn):
+                    try:
+                        fn()
+                    except Exception:
+                        pass
+                    break
         self._tool = None
 
 
