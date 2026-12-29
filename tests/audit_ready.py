@@ -1,0 +1,128 @@
+#!/usr/bin/env python3
+"""CI gate: run the transcript review on every completed exercise and fail the
+job when any AAR is not audit-ready.
+
+Usage:
+    python tests/audit_ready.py            # review history that has no sidecar
+    python tests/audit_ready.py --all      # review all history, including
+                                           # re-reviewing existing sidecars
+
+The history files under data/history are the exercise transcripts. The
+transcript reviewer writes a .reviewed.json sidecar next to each history file
+so the AAR does not need the transcript to stay available after the exercise.
+This CI step fails when the audit checklist for any run reports:
+
+- an empty curated transcript summary
+- a question with no captured response or summary
+- a rendered AAR with placeholder or uncaptured answer cells
+
+When run with --all, the step also re-checks sidecars that already exist. That
+is useful when the reviewer itself changes and older sidecars need a fresh pass.
+"""
+
+import argparse
+import glob
+import json
+import os
+import sys
+import traceback
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+if ROOT not in sys.path:
+    sys.path.insert(0, ROOT)
+
+import server
+import transcript_review as tr
+
+HISTORY_DIR = os.path.join(ROOT, "data", "history")
+
+
+def is_sidecar(path):
+    return os.path.basename(path).endswith(".reviewed.json")
+
+
+def load_history(path):
+    with open(path, encoding="utf-8") as f:
+        return json.load(f)
+
+
+def audit_from_sidecar(sidecar_path):
+    with open(sidecar_path, encoding="utf-8") as f:
+        sidecar = json.load(f)
+    audit = sidecar.get("audit")
+    if not isinstance(audit, dict):
+        raise ValueError("sidecar missing valid audit section: %s" % sidecar_path)
+    return audit
+
+
+def review_history(history_path):
+    sidecar_path = os.path.splitext(history_path)[0] + ".reviewed.json"
+    if os.path.isfile(sidecar_path):
+        return audit_from_sidecar(sidecar_path)
+    sidecar = tr.run_review(history_path)
+    return sidecar["audit"]
+
+
+def aar_fails(audit):
+    """Return (fails, reason) for the audit checklist."""
+    if not audit.get("pass"):
+        notes = audit.get("notes") or []
+        reason = "; ".join(notes)
+        if not reason:
+            reason = "audit not passed"
+        return True, reason
+    return False, ""
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(description="CI audit-ready gate for completed exercises")
+    ap.add_argument("--all", action="store_true", help="re-review every history file, including existing sidecars")
+    args = ap.parse_args(argv)
+
+    names = sorted(glob.glob(os.path.join(HISTORY_DIR, "*.json")))
+    if not names:
+        print("no history files found in %s" % HISTORY_DIR, file=sys.stderr)
+        return 2
+
+    names = [n for n in names if not is_sidecar(n)]
+    if not names:
+        print("no history files found (only sidecars present)", file=sys.stderr)
+        return 2
+
+    failures = []
+    total = len(names)
+
+    for path in names:
+        base = os.path.basename(path)
+        try:
+            audit = review_history(path) if not args.all else review_history(path)
+        except Exception as exc:
+            failures.append((base, "review raised: %s" % exc))
+            continue
+
+        if audit.get("pass"):
+            print("[audit_ready] %s: pass" % base)
+            continue
+
+        fails, reason = aar_fails(audit)
+        if fails:
+            failures.append((base, reason))
+            print("[audit_ready] %s: FAIL - %s" % (base, reason))
+        else:
+            print("[audit_ready] %s: pass" % base)
+
+    print("")
+    print("audited %d history file(s)" % total)
+
+    if failures:
+        print("audit-ready gate FAILED for %d file(s):" % len(failures))
+        for base, reason in failures:
+            print("  - %s: %s" % (base, reason))
+        return 1
+
+    print("audit-ready gate passed: all reviewed AARs are audit-ready")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

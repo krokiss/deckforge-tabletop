@@ -22,3 +22,5 @@ jobs:
         run: python tests/bo_regression_check.py
       - name: IT AAR regression check
         run: python tests/it_regression_check.py
+      - name: Audit-ready AAR gate
+        run: python tests/audit_ready.py --all
