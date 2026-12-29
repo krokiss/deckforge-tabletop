@@ -57,6 +57,12 @@ A new offline review step prepares each AAR before it is issued:
   and writes a `.reviewed.json` sidecar next to the history file.
 - The sidecar carries a curated transcript summary, a per-question review with
   auto-corrected candidates, and an audit checklist.
+- Each auto-correction is only a draft. The review records one draft per LanguageTool
+  suggestion and one suggestion per text range, so a person can accept or reject the
+  whole draft for that range. The `.grammar_decisions.json` sidecar records only the
+  human accept/reject decision for the summary the AAR should actually use.
+- Auto-corrections are not applied to the AAR until a person accepts them. When there
+  is no accept record, the original summary is kept and the correction stays a draft.
 - The audit checklist uses one explicit rule: an AAR is audit-ready only when the
   curated transcript summary is not empty, every slide question has a captured
   response or summary, and the rendered AAR has no placeholder or uncaptured answer
