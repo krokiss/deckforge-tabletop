@@ -1,0 +1,11 @@
+{
+  "history": "tmp_grammar_decisions_review.json",
+  "recorded_at": "2026-12-29T10:34:01.427691Z",
+  "accept": [
+    4,
+    12
+  ],
+  "reject": [
+    8
+  ]
+}
