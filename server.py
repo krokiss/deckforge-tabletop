@@ -1505,7 +1505,10 @@ def _capa_deadline(base_date, target="", due=""):
     return (base + datetime.timedelta(days=offset)).isoformat()
 
 
-def build_afteraction(name, slides, live_responses=None, completed_date=None, injects=None, transcript=None):
+AAR_VERSION = 2
+
+
+def build_afteraction(name, slides, live_responses=None, completed_date=None, injects=None, transcript=None, aar_version=None):
     """Word-ready After-Action Report & Executive Summary built from the deck's
     summary slide data, formatted to the SEC-POL-033 report procedure:
     title block + control framework + policy basis line, meta table, then
@@ -1540,6 +1543,10 @@ def build_afteraction(name, slides, live_responses=None, completed_date=None, in
     if summary is None:
         return None, "This deck has no After Action Executive Summary slide."
     data = (summary.get("data") or {}) or {}
+    try:
+        use_deck_first = int(aar_version or 0) >= AAR_VERSION
+    except (TypeError, ValueError):
+        use_deck_first = False
 
     def rows(key):
         v = data.get(key) or []
@@ -1697,9 +1704,22 @@ def build_afteraction(name, slides, live_responses=None, completed_date=None, in
     if resp_html:
         exec_inner += ("<h3>Exercise discussion &amp; participant responses</h3>"
                        + resp_html)
-    if talk and talk.get("summary_bullets"):
-        exec_inner += ("<h3>Exercise evidence summary</h3>"
-                       + bullets(talk["summary_bullets"]))
+    if talk and use_deck_first:
+        if talk.get("summary_bullets"):
+            exec_inner += ("<h3>Exercise evidence summary</h3>"
+                           + bullets(talk["summary_bullets"]))
+    elif talk:
+        summary_in_responses = bool(resp_html and talk.get("summary_paragraph"))
+        if summary_in_responses:
+            exec_inner += ("<p><b>Summary from the transcript:</b> %s</p>"
+                           % esc(talk["summary_paragraph"]))
+        exec_inner += ("<h3>Executive summary of the exercise evidence</h3>"
+                       + ("" if summary_in_responses
+                          else "<p>%s</p>" % esc(talk["summary_paragraph"]))
+                       + bullets(talk.get("summary_bullets") or []))
+        if talk.get("analysis_bullets"):
+            exec_inner += ("<h3>Analysis of responses from the transcript and written answers</h3>"
+                           + bullets(talk["analysis_bullets"]))
     if not exec_inner:
         exec_inner = ("<p>Exercise findings are summarised from the exercise transcript, "
                       "decision log and hotwash recorded in this report. Complete the "
@@ -1718,26 +1738,46 @@ def build_afteraction(name, slides, live_responses=None, completed_date=None, in
 
     computed = (talk or {}).get("score") or {}
     score = data.get("score") if isinstance(data.get("score"), dict) else {}
-    has_deck_score = any(str(score.get(k, "")).strip() for k in ("score", "rating", "risk", "priority"))
-    has_deck_capability = bool(rows("capability"))
-    if has_deck_score:
-        parts.append(section(
-            "Readiness Score",
-            table(("Revised Score", "Readiness Rating", "Business Risk", "Executive Priority"),
-                  ("score", "rating", "risk", "priority"), [score])
-            + "<p class='aar-note'>Scoring is taken from the deck's executive summary data. "
-              "It is an internal executive readiness assessment; it is not a certification opinion.</p>"))
-    elif computed and not has_deck_capability:
-        parts.append(section(
-            "Readiness Score",
-            table(("Revised Score", "Readiness Rating", "Business Risk", "Executive Priority"),
-                  ("score", "rating", "risk", "priority"),
-                  [{"score": computed["score"], "rating": computed["rating"],
-                    "risk": computed["risk"], "priority": computed["priority"]}])
-            + bullets(computed.get("basis") or [])
-            + "<p class='aar-note'>Scoring is derived from the exercise transcript and written "
-              "responses by local word analysis; it is not a certification opinion. The full notes "
-              "and transcription are kept in the separate notes file.</p>"))
+    if use_deck_first:
+        has_deck_score = any(str(score.get(k, "")).strip() for k in ("score", "rating", "risk", "priority"))
+        has_deck_capability = bool(rows("capability"))
+        if has_deck_score:
+            parts.append(section(
+                "Readiness Score",
+                table(("Revised Score", "Readiness Rating", "Business Risk", "Executive Priority"),
+                      ("score", "rating", "risk", "priority"), [score])
+                + "<p class='aar-note'>Scoring is taken from the deck's executive summary data. "
+                  "It is an internal executive readiness assessment; it is not a certification opinion.</p>"))
+        elif computed and not has_deck_capability:
+            parts.append(section(
+                "Readiness Score",
+                table(("Revised Score", "Readiness Rating", "Business Risk", "Executive Priority"),
+                      ("score", "rating", "risk", "priority"),
+                      [{"score": computed["score"], "rating": computed["rating"],
+                        "risk": computed["risk"], "priority": computed["priority"]}])
+                + bullets(computed.get("basis") or [])
+                + "<p class='aar-note'>Scoring is derived from the exercise transcript and written "
+                  "responses by local word analysis; it is not a certification opinion. The full notes "
+                  "and transcription are kept in the separate notes file.</p>"))
+    else:
+        if computed:
+            parts.append(section(
+                "Readiness Score",
+                table(("Revised Score", "Readiness Rating", "Business Risk", "Executive Priority"),
+                      ("score", "rating", "risk", "priority"),
+                      [{"score": computed["score"], "rating": computed["rating"],
+                        "risk": computed["risk"], "priority": computed["priority"]}])
+                + bullets(computed.get("basis") or [])
+                + "<p class='aar-note'>Scoring is derived from the exercise transcript and written "
+                  "responses by local word analysis; it is not a certification opinion. The full notes "
+                  "and transcription are kept in the separate notes file.</p>"))
+        elif any(score.get(k) for k in ("score", "rating", "risk", "priority")):
+            parts.append(section(
+                "Readiness Score",
+                table(("Revised Score", "Readiness Rating", "Business Risk", "Executive Priority"),
+                      ("score", "rating", "risk", "priority"), [score])
+                + "<p class='aar-note'>Scoring is an internal executive readiness assessment derived from the "
+                  "exercise transcript; it is not a certification opinion.</p>"))
 
     if rows("highlights"):
         parts.append(section("Exercise Highlights", bullets(rows("highlights"))))
@@ -1885,11 +1925,16 @@ def build_afteraction(name, slides, live_responses=None, completed_date=None, in
     cap_rows = rows("capability")
     cap_note = ""
     if cap_rows:
-        if not any(str(r.get("score", "")).strip() for r in cap_rows):
-            if talk and talk.get("capability"):
-                cap_rows = talk["capability"]
-                cap_note = ("<p class='aar-note'>Scores and assessments are derived from the "
-                            "exercise transcript and written responses by local word analysis.</p>")
+        if use_deck_first:
+            if not any(str(r.get("score", "")).strip() for r in cap_rows):
+                if talk and talk.get("capability"):
+                    cap_rows = talk["capability"]
+                    cap_note = ("<p class='aar-note'>Scores and assessments are derived from the "
+                                "exercise transcript and written responses by local word analysis.</p>")
+        elif talk and talk.get("capability"):
+            cap_rows = talk["capability"]
+            cap_note = ("<p class='aar-note'>Scores and assessments are derived from the "
+                        "exercise transcript and written responses by local word analysis.</p>")
         parts.append(section("Executive Capability Assessment",
                              table(("Capability Domain", "Score", "Executive Assessment"),
                                    ("domain", "score", "assessment"), cap_rows) + cap_note))
@@ -2241,7 +2286,7 @@ class Handler(BaseHTTPRequestHandler):
                 slides = []
             slug = re.sub(r"[^\w\- ]+", "", name).strip().replace(" ", "-") or "presentation"
             if fmt == "afteraction":
-                full, err = build_afteraction(name, slides, b.get("liveResponses"), b.get("completedDate"), b.get("injects"), b.get("transcript"))
+                full, err = build_afteraction(name, slides, b.get("liveResponses"), b.get("completedDate"), b.get("injects"), b.get("transcript"), b.get("aarVersion"))
                 if err:
                     self._json(400, {"error": err})
                     return
@@ -2278,6 +2323,7 @@ class Handler(BaseHTTPRequestHandler):
                 "category": b.get("category", ""),
                 "run_type": ("test" if (b.get("isTest") or str(b.get("runType") or "").lower() == "test") else "real"),
                 "is_test": bool(b.get("isTest") or str(b.get("runType") or "").lower() == "test"),
+                "aar_version": AAR_VERSION,
             }
             result = store.add_completed_exercise(exercise_data)
             notetaker.NOTETAKER.stop("completed", b.get("deckId"))

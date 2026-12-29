@@ -1668,6 +1668,7 @@ async function endExercise() {
         liveResponses,
         transcript: state.transcript.slice(),
         completedDate: completedDate,
+        aarVersion: 2,
       }),
     });
     if (!res.ok) {
@@ -2150,6 +2151,7 @@ function _syncLocalToServer(localList) {
         transcript: ex.transcript || [],
         notes: ex.notes || '',
         category: ex.category || '',
+        aarVersion: ex.aar_version || ex.aarVersion || undefined,
       }),
     }).catch(() => {});
   });
@@ -2375,6 +2377,7 @@ async function downloadAARForExercise(exerciseId) {
         transcript: exercise.transcript || [],
         injects: exercise.injects || [],
         completedDate: exercise.completed_date || exercise.completedDate,
+        aarVersion: exercise.aar_version || exercise.aarVersion || 1,
       }),
     });
     if (!res.ok) {

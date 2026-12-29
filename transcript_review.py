@@ -370,6 +370,7 @@ def run_review(history_path):
     full_html, build_err = server.build_afteraction(
         history.get("name"), slides, live_responses,
         history.get("completed_date"), history.get("injects"), transcript,
+        history.get("aar_version"),
     )
     if build_err:
         aar_flags = ["aar_build_error: %s" % build_err]
