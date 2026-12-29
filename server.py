@@ -28,7 +28,7 @@ from store import Store
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
 STATIC = os.path.join(ROOT, "static")
-SERVER_VERSION = "DeckForge/1.2"
+SERVER_VERSION = "DeckForge/1.3"
 
 MIME = {
     ".html": "text/html; charset=utf-8",

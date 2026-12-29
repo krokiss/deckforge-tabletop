@@ -111,7 +111,8 @@ class Proofreader:
             return []
         try:
             matches = self._tool.check(text)
-        except Exception:
+        except Exception as exc:
+            print("[transcript_review] LanguageTool check failed: %s" % exc, file=sys.stderr)
             return []
         out = []
         for m in matches:
