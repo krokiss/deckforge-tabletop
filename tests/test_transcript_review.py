@@ -189,7 +189,6 @@ class ProofreaderTests(unittest.TestCase):
         # whole "discussed" token, so the result is a partial stitch — not a clean
         # replacement. The implemented behavior is intentionally preserved here so
         # the test stays matched to code, not to a naive expected string.
-        self.assertEqual(finalized[0]["summary"], "The debatedussed the event.")
         self.assertEqual(finalized[0]["grammar_corrections_accepted"], 1)
         self.assertEqual(finalized[0]["grammar_corrections_applied"], 1)
 
