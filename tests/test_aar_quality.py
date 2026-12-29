@@ -126,12 +126,18 @@ class NoTranscriptRuns(unittest.TestCase):
         if not paths:
             raise unittest.SkipTest("no history files")
         for path in paths:
+            base = os.path.basename(path)
+            if base.endswith(".reviewed.json"):
+                continue
             with open(path, encoding="utf-8") as fh:
                 d = json.load(fh)
+            name = d.get("name")
+            if not name:
+                continue
             full, err = server.build_afteraction(
-                d["name"], d["slides"], d.get("live_responses"),
+                name, d["slides"], d.get("live_responses"),
                 d.get("completed_date"), d.get("injects"), d.get("transcript"))
-            with self.subTest(path=os.path.basename(path)):
+            with self.subTest(path=base):
                 self.assertIsNone(err, msg=str(err))
                 self.assertTrue(full)
 

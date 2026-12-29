@@ -48,6 +48,28 @@ single file is staged; fix the error — never weaken or skip the check
 just to get a push through. If node is not installed the check prints
 SKIPPED (warning) and the push proceeds.
 
+## Transcript review agentic
+
+A new offline review step prepares each AAR before it is issued:
+
+- `python transcript_review.py <history.json>` reviews the transcript and written
+  responses, runs local grammar and spelling checks when LanguageTool is installed,
+  and writes a `.reviewed.json` sidecar next to the history file.
+- The sidecar carries a curated transcript summary, a per-question review with
+  auto-corrected candidates, and an audit checklist.
+- The audit checklist flags empty summaries, uncaptured question rows, and
+  placeholder answers in the rendered AAR. An AAR is only marked ready when every
+  question has a captured response or summary and the rendered AAR has no flags.
+- LanguageTool is used locally when available (`pip install language_tool_python`,
+  Java 17+ required). When it is not installed, the review still checks structure,
+  coverage and placeholders.
+
+Install once, then run from a network-connected machine before going offline:
+
+    pip install language_tool_python
+
+The app keeps everything local. No transcript text leaves this machine.
+
 ## Environment notes
 
 - Node.js (v24 LTS, v24.22.1; npm 11.19.1 — briefly moved to v26.12.1
