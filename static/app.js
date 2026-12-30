@@ -1627,11 +1627,13 @@ async function endExercise() {
     category: _ceCatKey({ category: (state.meta && state.meta.cat) || (full.meta && full.meta.cat) || '', name: full.name || state.name }),
     runType: isTestRun ? 'test' : 'real',
   };
+  let savedExerciseId = null;
   try {
     const result = await api('/api/completed-exercises', {
       method: 'POST',
       body: JSON.stringify(cePayload),
     });
+    savedExerciseId = (result && result.id) || null;
     /* Real runs also go to localStorage as backup for ephemeral filesystems
        (Render free tier). Test runs are kept out of the history. */
     if (!isTestRun) {
@@ -1669,6 +1671,7 @@ async function endExercise() {
         transcript: state.transcript.slice(),
         completedDate: completedDate,
         aarVersion: 2,
+        exerciseId: savedExerciseId || undefined,
       }),
     });
     if (!res.ok) {
@@ -2381,6 +2384,7 @@ async function downloadAARForExercise(exerciseId) {
         injects: exercise.injects || [],
         completedDate: exercise.completed_date || exercise.completedDate,
         aarVersion: exercise.aar_version || exercise.aarVersion || 1,
+        exerciseId: exercise.id || undefined,
       }),
     });
     if (!res.ok) {

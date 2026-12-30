@@ -16,6 +16,7 @@ if ROOT not in sys.path:
     sys.path.insert(0, ROOT)
 
 import transcript_review as tr
+import server
 
 
 def _synthetic_history(tmp_path):
@@ -290,6 +291,47 @@ class ReviewIntegrationTests(_ReviewIntegrationTestsBase):
             self.assertEqual(f["question"], q["question"])
             self.assertEqual(f["summary"], q["summary"])
             self.assertTrue(isinstance(f.get("pending"), list))
+
+    def _write_review_fixture(self):
+        sidecar = {
+            "question_reviews": [
+                {"question": "Q1", "summary": "The team discussed the event.", "captured": True,
+                 "issues": [], "pending": [
+                     {"offset": 9, "length": 9, "before": "discussed", "after": "debated"},
+                     {"offset": 19, "length": 5, "before": "event", "after": "answer"},
+                 ]},
+            ]
+        }
+        with open(self.tmp_path.replace(".json", ".reviewed.json"), "w", encoding="utf-8") as f:
+            json.dump(sidecar, f)
+        tr.record_grammar_decisions(self.tmp_path, [9], [19])
+
+    def test_finalized_reviews_for_applies_saved_decisions(self):
+        self._write_review_fixture()
+        out = tr.finalized_reviews_for(self.tmp_path)
+        self.assertEqual(len(out), 1)
+        self.assertEqual(out[0]["summary"], "The team debated the event.")
+
+    def test_finalized_reviews_for_without_sidecar_is_empty(self):
+        self.assertEqual(tr.finalized_reviews_for(self.tmp_path), [])
+
+    def test_build_afteraction_uses_accepted_correction_and_keeps_rejected(self):
+        self._write_review_fixture()
+        reviews = tr.finalized_reviews_for(self.tmp_path)
+        original = tr.analyzer.capture_question_responses
+        tr.analyzer.capture_question_responses = lambda *a, **k: [
+            {"question": "Q1", "summary": "The team discussed the event.", "captured": True},
+        ]
+        try:
+            html, err = server.build_afteraction(
+                "Test", [{"name": "After Action Executive Summary", "data": {}}],
+                {"items": []}, "2026-12-29", [], [], 2, grammar_reviews=reviews,
+            )
+        finally:
+            tr.analyzer.capture_question_responses = original
+        self.assertIsNone(err)
+        self.assertIn("The team debated the event.", html)
+        self.assertNotIn("The team discussed the event.", html)
 
     def test_record_grammar_decisions_accepts_and_rejects(self):
         history_path = os.path.join(ROOT, "data", "tmp_grammar_decisions_review.json")

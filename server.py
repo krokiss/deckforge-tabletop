@@ -1509,7 +1509,7 @@ def _capa_deadline(base_date, target="", due=""):
 AAR_VERSION = 2
 
 
-def build_afteraction(name, slides, live_responses=None, completed_date=None, injects=None, transcript=None, aar_version=None):
+def build_afteraction(name, slides, live_responses=None, completed_date=None, injects=None, transcript=None, aar_version=None, grammar_reviews=None):
     """Word-ready After-Action Report & Executive Summary built from the deck's
     summary slide data, formatted to the SEC-POL-033 report procedure:
     title block + control framework + policy basis line, meta table, then
@@ -1844,6 +1844,20 @@ def build_afteraction(name, slides, live_responses=None, completed_date=None, in
     if dec_html:
         tr_parts.append("<h3>Decision points</h3>" + dec_html)
     q_rows = analyzer.capture_question_responses(slides, transcript, live_responses, curated=_curated)
+    if grammar_reviews:
+        # Use the reviewed summary that carries the human grammar decisions:
+        # accepted corrections are applied, rejected ones keep the original text.
+        _reviewed = {}
+        for _r in grammar_reviews:
+            if not isinstance(_r, dict):
+                continue
+            _q = str(_r.get("question") or "").strip()
+            if _q and isinstance(_r.get("summary"), str):
+                _reviewed[_q] = _r["summary"]
+        for _r in q_rows:
+            _q = str(_r.get("question") or "").strip()
+            if _q in _reviewed:
+                _r["summary"] = _reviewed[_q]
     if q_rows and (any(r.get("captured") for r in q_rows)
                    or analyzer.normalize_transcript(transcript)):
         tr_parts.append(
@@ -2346,7 +2360,14 @@ class Handler(BaseHTTPRequestHandler):
                 slides = []
             slug = re.sub(r"[^\w\- ]+", "", name).strip().replace(" ", "-") or "presentation"
             if fmt == "afteraction":
-                full, err = build_afteraction(name, slides, b.get("liveResponses"), b.get("completedDate"), b.get("injects"), b.get("transcript"), b.get("aarVersion"))
+                grammar_reviews = None
+                eid = b.get("exerciseId") or b.get("exercise_id")
+                if eid:
+                    history_path = store.completed_exercise_path(str(eid))
+                    if history_path:
+                        import transcript_review as tr
+                        grammar_reviews = tr.finalized_reviews_for(history_path)
+                full, err = build_afteraction(name, slides, b.get("liveResponses"), b.get("completedDate"), b.get("injects"), b.get("transcript"), b.get("aarVersion"), grammar_reviews=grammar_reviews)
                 if err:
                     self._json(400, {"error": err})
                     return

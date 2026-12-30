@@ -661,6 +661,26 @@ def load_grammar_decisions(history_path):
     }
 
 
+def finalized_reviews_for(history_path):
+    """Return reviewed summaries with the saved human grammar decisions applied.
+
+    Reads the .reviewed.json sidecar next to the history file and applies the
+    current accept/reject decisions from the .grammar_decisions.json sidecar.
+    Accepted corrections replace the summary text. Rejected items and items
+    with no decision keep the original text. Returns [] when there is no sidecar.
+    """
+    sidecar_path = os.path.splitext(history_path)[0] + ".reviewed.json"
+    try:
+        with open(sidecar_path, encoding="utf-8") as fh:
+            sidecar = json.load(fh)
+    except (OSError, ValueError):
+        return []
+    reviews = sidecar.get("question_reviews")
+    if not isinstance(reviews, list):
+        return []
+    return _finalize_reviews(reviews, load_grammar_decisions(history_path))
+
+
 def record_grammar_decisions(history_path, accepted, rejected):
     """Write the human accept/reject decision for a reviewed history.
 
