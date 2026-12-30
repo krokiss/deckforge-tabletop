@@ -213,6 +213,27 @@ class Store:
                     return dict(ex)
             return None
 
+    def completed_exercise_paths(self):
+        """Return a map of exercise id -> history file path."""
+        out = {}
+        with _lock:
+            try:
+                names = os.listdir(HISTORY_DIR)
+            except OSError:
+                return out
+            for name in names:
+                if not name.endswith(".json"):
+                    continue
+                path = os.path.join(HISTORY_DIR, name)
+                try:
+                    with open(path, encoding="utf-8") as f:
+                        data = json.load(f)
+                except (OSError, ValueError):
+                    continue
+                if isinstance(data, dict) and data.get("id"):
+                    out[data["id"]] = path
+        return out
+
     def completed_exercise_path(self, exercise_id):
         """Return the history file path for one completed run, or None."""
         with _lock:

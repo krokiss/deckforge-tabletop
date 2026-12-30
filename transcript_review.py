@@ -643,6 +643,7 @@ def _finalize_reviews(question_reviews, decisions):
         corrected = summary
         accepted_count = 0
         rejected_count = 0
+        pending_count = 0
         # Apply from the highest offset down, so an earlier replacement
         # does not move the offsets of later items.
         pending_sorted = sorted(pending, key=lambda x: -x.get("offset", 0))
@@ -671,6 +672,8 @@ def _finalize_reviews(question_reviews, decisions):
                     accepted_count += 1
             elif decision == "reject":
                 rejected_count += 1
+            else:
+                pending_count += 1
         out.append({
             "question": r.get("question"),
             "summary": corrected,
@@ -683,6 +686,7 @@ def _finalize_reviews(question_reviews, decisions):
             "grammar_corrections_accepted": accepted_count,
             "grammar_corrections_rejected": rejected_count,
             "grammar_corrections_applied": accepted_count,
+            "grammar_corrections_pending": pending_count,
         })
     return out
 
@@ -705,6 +709,38 @@ def load_grammar_decisions(history_path):
     return {
         "accept": list(data.get("accept") or []),
         "reject": list(data.get("reject") or []),
+    }
+
+
+def review_status_for(history_path):
+    """Summarize the review state for the dashboard without running a review.
+
+    Returns pending_drafts (grammar drafts with no accept or reject yet),
+    audit_pass (True, False, or None when there is no sidecar) and audit_notes.
+    """
+    empty = {"has_sidecar": False, "pending_drafts": 0, "audit_pass": None, "audit_notes": []}
+    if not history_path:
+        return empty
+    sidecar_path = os.path.splitext(history_path)[0] + ".reviewed.json"
+    try:
+        with open(sidecar_path, encoding="utf-8") as fh:
+            sidecar = json.load(fh)
+    except (OSError, ValueError):
+        return empty
+    if not isinstance(sidecar, dict):
+        return empty
+    reviews = sidecar.get("question_reviews")
+    if not isinstance(reviews, list):
+        reviews = []
+    finalized = _finalize_reviews(reviews, load_grammar_decisions(history_path))
+    pending = sum(int(q.get("grammar_corrections_pending") or 0) for q in finalized)
+    audit = sidecar.get("audit") if isinstance(sidecar.get("audit"), dict) else {}
+    notes = audit.get("notes") or []
+    return {
+        "has_sidecar": True,
+        "pending_drafts": pending,
+        "audit_pass": audit.get("pass"),
+        "audit_notes": [str(n) for n in notes] if isinstance(notes, list) else [],
     }
 
 

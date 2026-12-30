@@ -2238,7 +2238,15 @@ class Handler(BaseHTTPRequestHandler):
                 else:
                     self._json(404, {"error": "deck not found"})
             elif path == "/api/completed-exercises":
-                self._json(200, store.list_completed_exercises())
+                items = store.list_completed_exercises()
+                try:
+                    import transcript_review as tr
+                    paths = store.completed_exercise_paths()
+                    for ex in items:
+                        ex["review"] = tr.review_status_for(paths.get(ex.get("id")))
+                except Exception as exc:  # noqa: BLE001 - keep the list working
+                    print("[server] review status failed: %s" % exc, file=sys.stderr)
+                self._json(200, items)
             elif path == "/api/notetaker/status":
                 self._json(200, notetaker.NOTETAKER.status())
             elif path == "/api/notetaker/notes":

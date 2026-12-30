@@ -2292,6 +2292,7 @@ function renderDashboard() {
           <th>Participants</th>
           <th>Notes</th>
           <th>AAR</th>
+          <th>Review</th>
         </tr>
       </thead>
       <tbody>
@@ -2328,11 +2329,33 @@ function renderDashboard() {
               <svg viewBox="0 0 16 16" width="12" height="12"><path d="M8 2v8M4.5 7L8 10.5 11.5 7" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/><path d="M2.5 12.5h11" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
               Download
             </button></td>
+            <td>${_reviewCellHtml(ex)}</td>
           </tr>`;
         }).join('')}
       </tbody>
     </table>
   `;
+}
+
+/* Dashboard Review column: pending grammar drafts and audit state for one record. */
+function _reviewCellHtml(ex) {
+  const r = ex && ex.review;
+  if (!r || !r.has_sidecar) {
+    return '<span class="dash-review-none">-</span>';
+  }
+  const parts = [];
+  const pending = Number(r.pending_drafts || 0);
+  if (pending > 0) {
+    parts.push(`<button class="dash-badge review-todo" onclick="openGrammarReview('${ex.id}')" title="Open the review to accept or reject these grammar drafts">${pending} draft${pending === 1 ? '' : 's'} to decide</button>`);
+  }
+  if (r.audit_pass === false) {
+    const note = (r.audit_notes || []).join(' ');
+    parts.push(`<span class="dash-badge review-fail" title="${esc(note || 'Audit checklist did not pass')}">Audit: not ready</span>`);
+  } else if (r.audit_pass === true) {
+    parts.push('<span class="dash-badge review-ok">Audit: ready</span>');
+  }
+  if (!parts.length) return '<span class="dash-review-none">-</span>';
+  return `<span class="dash-review-badges">${parts.join('')}</span>`;
 }
 
 function downloadHistoryBundle() {
@@ -2588,6 +2611,7 @@ async function saveGrammarDecisions() {
     reviewState.data = data;
     renderGrammarReview();
     showToast('Grammar decisions saved');
+    loadCompletedExercises().then(renderDashboard).catch(() => {});
   } catch (e) {
     showToast('Could not save decisions: ' + e.message, true);
   }

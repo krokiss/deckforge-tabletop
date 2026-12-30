@@ -373,6 +373,35 @@ class ReviewIntegrationTests(_ReviewIntegrationTestsBase):
         self.assertIn("The team debated the event.", html)
         self.assertNotIn("The team discussed the event.", html)
 
+    def test_review_status_for_counts_pending_drafts(self):
+        sidecar = {
+            "question_reviews": [
+                {"question": "Q1", "summary": "The team discussed the event.", "captured": True,
+                 "issues": [], "pending": [
+                     {"offset": 9, "length": 9, "before": "discussed", "after": "debated"},
+                     {"offset": 19, "length": 5, "before": "event", "after": "answer"},
+                 ]},
+            ],
+            "audit": {"pass": False, "notes": ["Not all slide questions have a captured response or summary."]},
+        }
+        with open(self.tmp_path.replace(".json", ".reviewed.json"), "w", encoding="utf-8") as f:
+            json.dump(sidecar, f)
+        status = tr.review_status_for(self.tmp_path)
+        self.assertTrue(status["has_sidecar"])
+        self.assertEqual(status["pending_drafts"], 2)
+        self.assertIs(status["audit_pass"], False)
+        self.assertTrue(status["audit_notes"])
+        tr.record_grammar_decisions(self.tmp_path, [{"question": "Q1", "offset": 9}], [])
+        status = tr.review_status_for(self.tmp_path)
+        self.assertEqual(status["pending_drafts"], 1)
+
+    def test_review_status_for_without_sidecar(self):
+        status = tr.review_status_for(self.tmp_path)
+        self.assertFalse(status["has_sidecar"])
+        self.assertEqual(status["pending_drafts"], 0)
+        self.assertIsNone(status["audit_pass"])
+        self.assertFalse(tr.review_status_for(None)["has_sidecar"])
+
     def test_record_grammar_decisions_writes_keyed_entries(self):
         tr.record_grammar_decisions(
             self.tmp_path,
