@@ -203,6 +203,46 @@ class ProofreaderTests(unittest.TestCase):
         self.assertEqual(finalized[0]["summary"], "The team discussed the event.")
         self.assertEqual(finalized[0]["grammar_corrections_rejected"], 1)
 
+    def test_finalize_reviews_keyed_decision_does_not_leak_to_other_question(self):
+        question_reviews = [
+            {"question": "Q1", "summary": "The team discussed it.", "captured": True, "issues": [],
+             "pending": [{"offset": 9, "length": 9, "before": "discussed", "after": "debated"}]},
+            {"question": "Q2", "summary": "The team discussed it.", "captured": True, "issues": [],
+             "pending": [{"offset": 9, "length": 9, "before": "discussed", "after": "debated"}]},
+        ]
+        decisions = {"accept": [{"question": "Q1", "offset": 9}], "reject": []}
+        finalized = tr._finalize_reviews(question_reviews, decisions)
+        self.assertEqual(finalized[0]["summary"], "The team debated it.")
+        self.assertEqual(finalized[1]["summary"], "The team discussed it.")
+        self.assertEqual(finalized[0]["grammar_corrections_accepted"], 1)
+        self.assertEqual(finalized[1]["grammar_corrections_accepted"], 0)
+
+    def test_finalize_reviews_keyed_reject_keeps_original_only_for_that_question(self):
+        question_reviews = [
+            {"question": "Q1", "summary": "The team discussed it.", "captured": True, "issues": [],
+             "pending": [{"offset": 9, "length": 9, "before": "discussed", "after": "debated"}]},
+            {"question": "Q2", "summary": "The team discussed it.", "captured": True, "issues": [],
+             "pending": [{"offset": 9, "length": 9, "before": "discussed", "after": "debated"}]},
+        ]
+        decisions = {"accept": [{"question": "Q1", "offset": 9}],
+                     "reject": [{"question": "Q2", "offset": 9}]}
+        finalized = tr._finalize_reviews(question_reviews, decisions)
+        self.assertEqual(finalized[0]["summary"], "The team debated it.")
+        self.assertEqual(finalized[1]["summary"], "The team discussed it.")
+        self.assertEqual(finalized[1]["grammar_corrections_rejected"], 1)
+
+    def test_finalize_reviews_old_offset_only_format_still_works(self):
+        question_reviews = [
+            {"question": "Q1", "summary": "The team discussed it.", "captured": True, "issues": [],
+             "pending": [{"offset": 9, "length": 9, "before": "discussed", "after": "debated"}]},
+            {"question": "Q2", "summary": "The team discussed it.", "captured": True, "issues": [],
+             "pending": [{"offset": 9, "length": 9, "before": "discussed", "after": "debated"}]},
+        ]
+        decisions = {"accept": [9], "reject": []}
+        finalized = tr._finalize_reviews(question_reviews, decisions)
+        self.assertEqual(finalized[0]["summary"], "The team debated it.")
+        self.assertEqual(finalized[1]["summary"], "The team debated it.")
+
     def test_record_grammar_decisions_writes_file(self):
         history_path = os.path.join(ROOT, "data", "tmp_grammar_decisions_review.json")
         os.makedirs(os.path.dirname(history_path), exist_ok=True)
@@ -332,6 +372,16 @@ class ReviewIntegrationTests(_ReviewIntegrationTestsBase):
         self.assertIsNone(err)
         self.assertIn("The team debated the event.", html)
         self.assertNotIn("The team discussed the event.", html)
+
+    def test_record_grammar_decisions_writes_keyed_entries(self):
+        tr.record_grammar_decisions(
+            self.tmp_path,
+            [{"question": "Q1", "offset": 9}],
+            [{"question": "Q2", "offset": 9}],
+        )
+        decisions = tr.load_grammar_decisions(self.tmp_path)
+        self.assertEqual(decisions["accept"], [{"question": "Q1", "offset": 9}])
+        self.assertEqual(decisions["reject"], [{"question": "Q2", "offset": 9}])
 
     def test_record_grammar_decisions_accepts_and_rejects(self):
         history_path = os.path.join(ROOT, "data", "tmp_grammar_decisions_review.json")

@@ -571,21 +571,66 @@ def _transcript_issue_count(lines, proofreader):
     return len(proofreader.check(combined))
 
 
+def _as_offset(value):
+    if isinstance(value, bool):
+        return None
+    if isinstance(value, int):
+        return value
+    if isinstance(value, str) and value.lstrip("-").isdigit():
+        return int(value)
+    return None
+
+
+def _parse_decisions(decisions):
+    """Split saved decisions into keyed and legacy offset-only sets.
+
+    New files store each decision as {"question": ..., "offset": ...}, so a
+    decision for one question does not apply to another question with the same
+    offset. Old files store plain offsets (accept: [9], reject: [19]) or a map
+    like {"9": "accept"}. Those old entries still apply to every question with
+    that offset, as they did before.
+    """
+    accept_keyed, reject_keyed = set(), set()
+    accept_off, reject_off = set(), set()
+    if not isinstance(decisions, dict):
+        return accept_keyed, reject_keyed, accept_off, reject_off
+    for bucket, keyed, offs in (("accept", accept_keyed, accept_off),
+                                 ("reject", reject_keyed, reject_off)):
+        for item in decisions.get(bucket) or []:
+            if isinstance(item, dict):
+                q = str(item.get("question") or "").strip()
+                o = _as_offset(item.get("offset"))
+                if q and o is not None:
+                    keyed.add((q, o))
+            else:
+                o = _as_offset(item)
+                if o is not None:
+                    offs.add(o)
+    for key, value in decisions.items():
+        if key in ("accept", "reject", "history", "recorded_at"):
+            continue
+        o = _as_offset(key)
+        if o is None:
+            continue
+        if value == "accept":
+            accept_off.add(o)
+        elif value == "reject":
+            reject_off.add(o)
+    return accept_keyed, reject_keyed, accept_off, reject_off
+
+
 def _finalize_reviews(question_reviews, decisions):
     """Return the question summaries that the AAR should actually use.
 
     A correction is used only when the human accepted it in the decisions file.
     The decisions file is the .grammar_decisions.json sidecar produced by
-    record_grammar_decisions, whose durable keys are accept and reject lists of
-    instruction offsets. When that sidecar is absent or has no accept entry for a
-    pending item, the original summary is kept and the auto-correction stays a draft.
+    record_grammar_decisions, whose durable keys are accept and reject. Each
+    entry is a question plus offset. A keyed entry for the question wins; when
+    there is none, an old offset-only entry applies as before. When a pending
+    item has no accept decision, the original summary is kept and the
+    auto-correction stays a draft.
     """
-    raw_accept, raw_reject = [], []
-    if isinstance(decisions, dict):
-        raw_accept = decisions.get("accept") or []
-        raw_reject = decisions.get("reject") or []
-    accepted = sorted(set(int(o) for o in raw_accept if isinstance(o, int) or (isinstance(o, str) and o.lstrip("-").isdigit())))
-    rejected = sorted(set(int(o) for o in raw_reject if isinstance(o, int) or (isinstance(o, str) and o.lstrip("-").isdigit())))
+    accept_keyed, reject_keyed, accept_off, reject_off = _parse_decisions(decisions)
 
     out = []
     for r in question_reviews:
@@ -594,10 +639,13 @@ def _finalize_reviews(question_reviews, decisions):
         if not pending:
             out.append(dict(r))
             continue
+        question = str(r.get("question") or "").strip()
         corrected = summary
         accepted_count = 0
         rejected_count = 0
-        pending_sorted = sorted(pending, key=lambda x: x.get("offset", 0))
+        # Apply from the highest offset down, so an earlier replacement
+        # does not move the offsets of later items.
+        pending_sorted = sorted(pending, key=lambda x: -x.get("offset", 0))
         for pending_item in pending_sorted:
             off = pending_item.get("offset")
             length = pending_item.get("length", 0)
@@ -606,24 +654,23 @@ def _finalize_reviews(question_reviews, decisions):
             end = off + length
             if end > len(corrected):
                 continue
-            if off in accepted:
+            if (question, off) in accept_keyed:
+                decision = "accept"
+            elif (question, off) in reject_keyed:
+                decision = "reject"
+            elif off in accept_off:
+                decision = "accept"
+            elif off in reject_off:
+                decision = "reject"
+            else:
+                decision = ""
+            if decision == "accept":
                 after = pending_item.get("after", "")
                 if isinstance(after, str) and after:
                     corrected = corrected[:off] + after + corrected[end:]
                     accepted_count += 1
-            elif off in rejected:
+            elif decision == "reject":
                 rejected_count += 1
-            else:
-                # Accept a per-offset map ({'4': 'accept'}) only for backward
-                # compatibility with tests that still pass that shape directly.
-                decision = decisions.get(str(off)) if isinstance(decisions, dict) else None
-                if decision == "accept":
-                    after = pending_item.get("after", "")
-                    if isinstance(after, str) and after:
-                        corrected = corrected[:off] + after + corrected[end:]
-                        accepted_count += 1
-                elif decision == "reject":
-                    rejected_count += 1
         out.append({
             "question": r.get("question"),
             "summary": corrected,
@@ -681,24 +728,47 @@ def finalized_reviews_for(history_path):
     return _finalize_reviews(reviews, load_grammar_decisions(history_path))
 
 
+def _normalize_decision(item):
+    """Return a saved decision entry: {"question": ..., "offset": ...} or an int."""
+    if isinstance(item, dict):
+        q = str(item.get("question") or "").strip()
+        o = _as_offset(item.get("offset"))
+        if q and o is not None:
+            return {"question": q, "offset": o}
+        return None
+    o = _as_offset(item)
+    return o if o is not None else None
+
+
 def record_grammar_decisions(history_path, accepted, rejected):
     """Write the human accept/reject decision for a reviewed history.
 
     Decisions are stored in a .grammar_decisions.json sidecar next to the
-    history file they came from. The only durable keys are accept and reject,
-    each one a list of instruction offsets.
+    history file they came from. The only durable keys are accept and reject.
+    Each new entry is {"question": <question text>, "offset": <offset>}. Plain
+    integer offsets are still accepted and written as they are, so old callers
+    keep working.
     """
     path = history_path
     if not os.path.isfile(path):
         path = os.path.splitext(history_path)[0].replace("\.tmp\.json", "\.json") + ".json"
     out = os.path.splitext(path)[0] + ".grammar_decisions.json"
     tmp = out + ".tmp"
+
+    def clean(items):
+        out_items = []
+        for item in items or []:
+            entry = _normalize_decision(item)
+            if entry is not None:
+                out_items.append(entry)
+        return out_items
+
     with open(tmp, "w", encoding="utf-8") as fh:
         json.dump({
             "history": os.path.basename(path),
             "recorded_at": _now_iso(),
-            "accept": [int(o) for o in (accepted or [])],
-            "reject": [int(o) for o in (rejected or [])],
+            "accept": clean(accepted),
+            "reject": clean(rejected),
         }, fh, indent=2, ensure_ascii=False)
     os.replace(tmp, out)
     print("[transcript_review] wrote %s" % out)

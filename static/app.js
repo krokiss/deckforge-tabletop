@@ -2485,11 +2485,25 @@ function closeGrammarReview() {
   reviewState = { exerciseId: null, data: null };
 }
 
-function _grammarDecisionFor(decisions, offset) {
-  const accept = (decisions && decisions.accept) || [];
-  const reject = (decisions && decisions.reject) || [];
-  if (accept.map(Number).includes(offset)) return 'accept';
-  if (reject.map(Number).includes(offset)) return 'reject';
+function _grammarDecisionKey(item) {
+  /* Old decision entries are plain offsets; new ones are {question, offset}. */
+  if (item && typeof item === 'object') {
+    return { question: String(item.question || ''), offset: Number(item.offset) };
+  }
+  return { question: '', offset: Number(item) };
+}
+
+function _grammarDecisionFor(decisions, question, offset) {
+  const accept = ((decisions && decisions.accept) || []).map(_grammarDecisionKey);
+  const reject = ((decisions && decisions.reject) || []).map(_grammarDecisionKey);
+  const q = String(question || '');
+  const off = Number(offset);
+  const keyed = (list, want) => list.some(d => d.question === q && d.offset === off && want);
+  if (keyed(accept, true)) return 'accept';
+  if (keyed(reject, true)) return 'reject';
+  /* Old offset-only entries still apply to every question with that offset. */
+  if (accept.some(d => !d.question && d.offset === off)) return 'accept';
+  if (reject.some(d => !d.question && d.offset === off)) return 'reject';
   return '';
 }
 
@@ -2510,13 +2524,14 @@ function renderGrammarReview() {
     html += `<div class="review-q"><h3>${esc(q.question || 'Question')}</h3>`;
     html += `<p class="review-summary">${esc(q.summary || '')}</p>`;
     pending.forEach(p => {
-      const d = _grammarDecisionFor(decisions, Number(p.offset));
+      const qText = String(q.question || '');
+      const d = _grammarDecisionFor(decisions, qText, Number(p.offset));
       html += `<div class="review-issue">
         <div class="review-change"><span class="review-before">${esc(p.before || '')}</span> &rarr; <span class="review-after">${esc(p.after || '')}</span></div>
         <div class="review-rule">${esc(p.rule || '')}</div>
         <div class="review-actions">
-          <button class="btn small ${d === 'accept' ? 'primary' : 'ghost'}" onclick="setGrammarDecision(${Number(p.offset)}, 'accept')">Accept</button>
-          <button class="btn small ${d === 'reject' ? 'primary' : 'ghost'}" onclick="setGrammarDecision(${Number(p.offset)}, 'reject')">Reject</button>
+          <button class="btn small ${d === 'accept' ? 'primary' : 'ghost'}" data-q="${esc(qText)}" onclick="setGrammarDecision(this.dataset.q, ${Number(p.offset)}, 'accept')">Accept</button>
+          <button class="btn small ${d === 'reject' ? 'primary' : 'ghost'}" data-q="${esc(qText)}" onclick="setGrammarDecision(this.dataset.q, ${Number(p.offset)}, 'reject')">Reject</button>
         </div>
       </div>`;
     });
@@ -2529,18 +2544,35 @@ function renderGrammarReview() {
   body.innerHTML = html;
 }
 
-function setGrammarDecision(offset, decision) {
+function setGrammarDecision(question, offset, decision) {
   if (!reviewState.data) return;
   const dec = reviewState.data.decisions || { accept: [], reject: [] };
-  const accept = new Set((dec.accept || []).map(Number));
-  const reject = new Set((dec.reject || []).map(Number));
-  const wasSame = (decision === 'accept' && accept.has(offset)) || (decision === 'reject' && reject.has(offset));
-  accept.delete(offset);
-  reject.delete(offset);
-  if (!wasSame && decision === 'accept') accept.add(offset);
-  if (!wasSame && decision === 'reject') reject.add(offset);
-  dec.accept = [...accept].sort((a, b) => a - b);
-  dec.reject = [...reject].sort((a, b) => a - b);
+  const q = String(question || '');
+  const off = Number(offset);
+  const isKeyed = (x) => {
+    const k = _grammarDecisionKey(x);
+    return k.question !== '' && k.question === q && k.offset === off;
+  };
+  const isLegacyOff = (x) => {
+    const k = _grammarDecisionKey(x);
+    return k.question === '' && k.offset === off;
+  };
+  const current = _grammarDecisionFor(dec, q, off);
+  const wasSame = current === decision;
+  const hadKeyed = (dec.accept || []).concat(dec.reject || []).some(isKeyed);
+  let accept = (dec.accept || []).filter(x => !isKeyed(x));
+  let reject = (dec.reject || []).filter(x => !isKeyed(x));
+  if (!wasSame) {
+    if (decision === 'accept') accept.push({ question: q, offset: off });
+    if (decision === 'reject') reject.push({ question: q, offset: off });
+  } else if (!hadKeyed) {
+    /* The decision came from an old offset-only entry: clear it for this offset so a second click removes it. */
+    accept = accept.filter(x => !isLegacyOff(x));
+    reject = reject.filter(x => !isLegacyOff(x));
+  }
+  const byOffset = (a, b) => _grammarDecisionKey(a).offset - _grammarDecisionKey(b).offset;
+  dec.accept = accept.sort(byOffset);
+  dec.reject = reject.sort(byOffset);
   reviewState.data.decisions = dec;
   renderGrammarReview();
 }
