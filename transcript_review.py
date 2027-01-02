@@ -480,26 +480,23 @@ def history_fingerprint(history_path):
     return h.hexdigest()
 
 
-def sidecar_stale(history_path):
-    """True when the sidecar exists but was made from a different history file.
+def _json_history_stale(json_path, history_path):
+    """True when a sidecar JSON exists but does not match the history file.
 
-    The sidecar records the SHA-256 of the history file it reviewed. A sidecar
-    without that value (an old sidecar) counts as stale, because it cannot
-    prove it matches the current history.
+    The file records the SHA-256 of the history file it was made from, under
+    the key history_sha256. A file without that value (an old file) counts as
+    stale, because it cannot prove it matches the current history.
     """
-    if not history_path:
-        return False
-    sc_path = sidecar_path(history_path)
-    if not os.path.isfile(sc_path):
+    if not os.path.isfile(json_path):
         return False
     try:
-        with open(sc_path, encoding="utf-8") as fh:
-            sidecar = json.load(fh)
+        with open(json_path, encoding="utf-8") as fh:
+            data = json.load(fh)
     except (OSError, ValueError):
         return True
-    if not isinstance(sidecar, dict):
+    if not isinstance(data, dict):
         return True
-    recorded = sidecar.get("history_sha256")
+    recorded = data.get("history_sha256")
     if not isinstance(recorded, str) or not recorded:
         return True
     try:
@@ -507,6 +504,25 @@ def sidecar_stale(history_path):
     except OSError:
         return True
     return recorded != current
+
+
+def sidecar_stale(history_path):
+    """True when the review sidecar exists but is from a different history file."""
+    if not history_path:
+        return False
+    return _json_history_stale(sidecar_path(history_path), history_path)
+
+
+def decisions_path(history_path):
+    """Return the .grammar_decisions.json sidecar path for a history file."""
+    return os.path.splitext(history_path)[0] + ".grammar_decisions.json"
+
+
+def grammar_decisions_stale(history_path):
+    """True when the decisions file exists but is from a different history file."""
+    if not history_path:
+        return False
+    return _json_history_stale(decisions_path(history_path), history_path)
 
 
 def run_review(history_path):
@@ -746,8 +762,13 @@ def _now_iso():
 
 
 def load_grammar_decisions(history_path):
-    """Read the saved human accept/reject decisions for one history file."""
-    path = os.path.splitext(history_path)[0] + ".grammar_decisions.json"
+    """Read the saved human accept/reject decisions for one history file.
+
+    Decisions made from an older history file are stale and are not applied.
+    """
+    if grammar_decisions_stale(history_path):
+        return {"accept": [], "reject": []}
+    path = decisions_path(history_path)
     try:
         with open(path, encoding="utf-8") as fh:
             data = json.load(fh)
@@ -849,7 +870,7 @@ def record_grammar_decisions(history_path, accepted, rejected):
     path = history_path
     if not os.path.isfile(path):
         path = os.path.splitext(history_path)[0].replace("\.tmp\.json", "\.json") + ".json"
-    out = os.path.splitext(path)[0] + ".grammar_decisions.json"
+    out = decisions_path(path)
     tmp = out + ".tmp"
 
     def clean(items):
@@ -860,13 +881,19 @@ def record_grammar_decisions(history_path, accepted, rejected):
                 out_items.append(entry)
         return out_items
 
+    payload = {
+        "history": os.path.basename(path),
+        "recorded_at": _now_iso(),
+        "accept": clean(accepted),
+        "reject": clean(rejected),
+    }
+    try:
+        payload["history_sha256"] = history_fingerprint(path)
+    except OSError:
+        pass
+
     with open(tmp, "w", encoding="utf-8") as fh:
-        json.dump({
-            "history": os.path.basename(path),
-            "recorded_at": _now_iso(),
-            "accept": clean(accepted),
-            "reject": clean(rejected),
-        }, fh, indent=2, ensure_ascii=False)
+        json.dump(payload, fh, indent=2, ensure_ascii=False)
     os.replace(tmp, out)
     remote_store.push_file(out)
     print("[transcript_review] wrote %s" % out)

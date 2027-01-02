@@ -488,6 +488,55 @@ class ReviewIntegrationTests(_ReviewIntegrationTestsBase):
         self.assertEqual(decisions["accept"], [{"question": "Q1", "offset": 9}])
         self.assertEqual(decisions["reject"], [{"question": "Q2", "offset": 9}])
 
+    def test_record_grammar_decisions_writes_history_fingerprint(self):
+        self.assertFalse(tr.grammar_decisions_stale(self.tmp_path))
+        tr.record_grammar_decisions(self.tmp_path, [9], [])
+        self.assertFalse(tr.grammar_decisions_stale(self.tmp_path))
+        with open(self.tmp_path.replace(".json", ".grammar_decisions.json"), encoding="utf-8") as f:
+            data = json.load(f)
+        self.assertEqual(data["history_sha256"], tr.history_fingerprint(self.tmp_path))
+
+    def test_grammar_decisions_stale_after_history_change(self):
+        tr.record_grammar_decisions(self.tmp_path, [9], [])
+        self.assertFalse(tr.grammar_decisions_stale(self.tmp_path))
+        with open(self.tmp_path, encoding="utf-8") as f:
+            data = json.load(f)
+        data["transcript"] = list(data.get("transcript") or []) + [
+            {"text": "A new line added after the decisions.", "speaker_id": 1, "ts": "9"}]
+        with open(self.tmp_path, "w", encoding="utf-8") as f:
+            json.dump(data, f)
+        self.assertTrue(tr.grammar_decisions_stale(self.tmp_path))
+        # Stale decisions are not applied and not returned.
+        self.assertEqual(tr.load_grammar_decisions(self.tmp_path), {"accept": [], "reject": []})
+        # New decisions for the changed history are fresh again.
+        tr.record_grammar_decisions(self.tmp_path, [9], [])
+        self.assertFalse(tr.grammar_decisions_stale(self.tmp_path))
+        self.assertEqual(tr.load_grammar_decisions(self.tmp_path)["accept"], [9])
+
+    def test_old_grammar_decisions_without_fingerprint_is_stale(self):
+        with open(self.tmp_path.replace(".json", ".grammar_decisions.json"), "w", encoding="utf-8") as f:
+            json.dump({"history": "tmp_review_history.json", "accept": [9], "reject": []}, f)
+        self.assertTrue(tr.grammar_decisions_stale(self.tmp_path))
+        self.assertEqual(tr.load_grammar_decisions(self.tmp_path), {"accept": [], "reject": []})
+
+    def test_finalized_reviews_ignores_stale_grammar_decisions(self):
+        self._write_review_fixture()
+        with open(self.tmp_path, encoding="utf-8") as f:
+            data = json.load(f)
+        data["name"] = "Changed after the decisions"
+        with open(self.tmp_path, "w", encoding="utf-8") as f:
+            json.dump(data, f)
+        self.assertTrue(tr.grammar_decisions_stale(self.tmp_path))
+        # Make the review sidecar fresh again, but keep the old decisions file.
+        sidecar_path = self.tmp_path.replace(".json", ".reviewed.json")
+        with open(sidecar_path, encoding="utf-8") as f:
+            sidecar = json.load(f)
+        sidecar["history_sha256"] = tr.history_fingerprint(self.tmp_path)
+        with open(sidecar_path, "w", encoding="utf-8") as f:
+            json.dump(sidecar, f)
+        out = tr.finalized_reviews_for(self.tmp_path)
+        self.assertEqual(out[0]["summary"], "The team discussed the event.")
+
     def test_record_grammar_decisions_accepts_and_rejects(self):
         with tempfile.TemporaryDirectory() as td:
             history_path = os.path.join(td, "tmp_grammar_decisions_review.json")

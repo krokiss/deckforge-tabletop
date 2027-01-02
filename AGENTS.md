@@ -61,6 +61,9 @@ A new offline review step prepares each AAR before it is issued:
   suggestion and one suggestion per text range, so a person can accept or reject the
   whole draft for that range. The `.grammar_decisions.json` sidecar records only the
   human accept/reject decision for the summary the AAR should actually use.
+- Both sidecars record `history_sha256`, the SHA-256 of the history file they
+  came from. When the history file changes, an old review sidecar is stale and
+  is reviewed again, and old decisions are stale and are not applied.
 - Auto-corrections are not applied to the AAR until a person accepts them. When there
   is no accept record, the original summary is kept and the correction stays a draft.
 - The audit checklist uses one explicit rule: an AAR is audit-ready only when the
