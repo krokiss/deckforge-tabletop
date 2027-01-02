@@ -9,6 +9,7 @@ import re
 import sys
 import tempfile
 import threading
+import time
 import unittest
 import urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -164,6 +165,45 @@ class RemoteStoreTests(unittest.TestCase):
             self.assertIn(name, _FakeHandler.files)
             self.assertTrue(store.Store.__new__(store.Store).delete_completed_exercise("abc"))
             self.assertNotIn(name, _FakeHandler.files)
+
+    def test_server_start_pulls_history_before_serving(self):
+        import urllib.request
+        import server
+        _FakeHandler.files["2026-12-31_boot_hij.json"] = json.dumps(
+            {"id": "hij", "name": "Boot", "completed_date": "2026-12-31"}
+        ).encode("utf-8")
+        captured = []
+        real_server = server.ThreadingHTTPServer
+
+        def make_httpd(addr, handler):
+            httpd = real_server(("127.0.0.1", 0), handler)
+            captured.append(httpd)
+            return httpd
+
+        env = dict(self.env)
+        env.pop("LANGUAGETOOL_URL", None)
+        with mock.patch.dict(os.environ, env, clear=True), \
+                mock.patch.object(store, "HISTORY_DIR", self.tmp.name), \
+                mock.patch.object(server, "ThreadingHTTPServer", make_httpd), \
+                mock.patch.object(sys, "argv", ["server.py", "--port", "0"]):
+            thread = threading.Thread(target=server.main, daemon=True)
+            thread.start()
+            deadline = time.time() + 5
+            while not captured and time.time() < deadline:
+                time.sleep(0.02)
+            self.assertTrue(captured, "server did not start")
+            # The pull must be done before the server takes requests.
+            pulled = os.path.join(self.tmp.name, "2026-12-31_boot_hij.json")
+            self.assertTrue(os.path.isfile(pulled))
+            try:
+                url = "http://127.0.0.1:%d/healthz" % captured[0].server_address[1]
+                with urllib.request.urlopen(url, timeout=5) as r:
+                    health = json.loads(r.read().decode("utf-8"))
+                self.assertEqual(health["history_storage"], "supabase")
+            finally:
+                captured[0].shutdown()
+                captured[0].server_close()
+                thread.join(timeout=5)
 
     def test_record_grammar_decisions_pushes_sidecar(self):
         path = os.path.join(self.tmp.name, "2026-12-31_demo_abc.json")

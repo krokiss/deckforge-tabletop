@@ -24,7 +24,7 @@ import analyzer
 import notetaker
 import renderer
 from scenarios import map_owner
-from store import Store
+from store import Store, _refresh_remote_history
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
 STATIC = os.path.join(ROOT, "static")
@@ -2507,7 +2507,7 @@ def main():
     # Pull the saved history from remote storage before taking requests, so a
     # new instance (or a wake from sleep) has the same records again.
     try:
-        store._refresh_remote_history(force=True)
+        _refresh_remote_history(force=True)
     except Exception as exc:  # noqa: BLE001 - the server still starts
         print("[server] history sync failed: %s" % exc, file=sys.stderr)
     try:
