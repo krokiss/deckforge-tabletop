@@ -129,8 +129,16 @@ How it works:
   files from the bucket first. A short interval (5 s) avoids a bucket listing
   on every call of one page load.
 - Each save, review run, grammar decision save, and exercise delete also
-  writes to the bucket. A failed upload is logged and does not block the
-  local save.
+  writes to the bucket. A failed upload or delete is logged and does not
+  block the local change. It goes into a pending queue (a file named
+  `.remote_pending` in the folder of the file). The next sync retries the
+  queue, and the server start always retries it.
+- A history file with a queued delete is not pulled back from the bucket.
+  So a deleted exercise does not come back when its bucket delete fails.
+  A history file with a queued upload keeps its newer local copy until the
+  upload works.
+- `sync_down()` does not delete local history files that are missing from
+  the bucket. Those files may be local-only files, not deleted exercises.
 - Without these variables the app runs as before and stores history only on
   the local disk. `/healthz` reports `history_storage` as `supabase` or
   `local`.

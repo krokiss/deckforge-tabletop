@@ -27,6 +27,9 @@ import transcript_review as tr
 class _FakeHandler(BaseHTTPRequestHandler):
     files = {}
     uploads = 0
+    delete_attempts = 0
+    fail_uploads = False
+    fail_deletes = False
 
     def log_message(self, fmt, *args):
         pass
@@ -57,6 +60,9 @@ class _FakeHandler(BaseHTTPRequestHandler):
             return
         name = self._object_name()
         if name:
+            if type(self).fail_uploads:
+                self._send(500, b"{}")
+                return
             type(self).files[name] = body
             type(self).uploads += 1
             self._send(200, b"{}")
@@ -72,6 +78,11 @@ class _FakeHandler(BaseHTTPRequestHandler):
 
     def do_DELETE(self):
         name = self._object_name()
+        if name:
+            type(self).delete_attempts += 1
+            if type(self).fail_deletes:
+                self._send(500, b"{}")
+                return
         if name and name in self.files:
             del self.files[name]
             self._send(200, b"{}")
@@ -83,6 +94,9 @@ class RemoteStoreTests(unittest.TestCase):
     def setUp(self):
         _FakeHandler.files = {}
         _FakeHandler.uploads = 0
+        _FakeHandler.delete_attempts = 0
+        _FakeHandler.fail_uploads = False
+        _FakeHandler.fail_deletes = False
         store._REMOTE_SYNC["dir"] = None
         store._REMOTE_SYNC["at"] = 0.0
         store._DECKS_SYNC["at"] = 0.0
@@ -205,6 +219,78 @@ class RemoteStoreTests(unittest.TestCase):
                 captured[0].shutdown()
                 captured[0].server_close()
                 thread.join(timeout=5)
+
+    def test_failed_upload_is_retried_on_next_sync(self):
+        with mock.patch.dict(os.environ, self.env, clear=True), \
+                mock.patch.object(store, "HISTORY_DIR", self.tmp.name):
+            _FakeHandler.fail_uploads = True
+            path = store._write_history({"id": "abc", "name": "Demo",
+                                         "completed_date": "2026-12-31"})
+            name = os.path.basename(path)
+            # The local save worked, the upload failed and is queued.
+            self.assertTrue(os.path.isfile(path))
+            self.assertNotIn(name, _FakeHandler.files)
+            self.assertTrue(os.path.isfile(os.path.join(self.tmp.name, ".remote_pending")))
+            # The bucket works again: the next history read retries the upload.
+            _FakeHandler.fail_uploads = False
+            store._REMOTE_SYNC["dir"] = None
+            items = store.Store.__new__(store.Store).list_completed_exercises()
+            self.assertEqual([i["id"] for i in items], ["abc"])
+            self.assertIn(name, _FakeHandler.files)
+            self.assertFalse(os.path.exists(os.path.join(self.tmp.name, ".remote_pending")))
+
+    def test_pending_upload_keeps_newer_local_copy(self):
+        name = "2026-12-31_demo_abc.json"
+        _FakeHandler.files[name] = json.dumps(
+            {"id": "abc", "name": "Demo", "completed_date": "2026-12-31", "x": 1}
+        ).encode("utf-8")
+        with mock.patch.dict(os.environ, self.env, clear=True), \
+                mock.patch.object(store, "HISTORY_DIR", self.tmp.name):
+            st = store.Store.__new__(store.Store)
+            self.assertEqual(st.list_completed_exercises()[0]["x"], 1)
+            # Save the same record with new data while uploads fail.
+            _FakeHandler.fail_uploads = True
+            path = store._write_history(
+                {"id": "abc", "name": "Demo", "completed_date": "2026-12-31", "x": 2})
+            self.assertEqual(os.path.basename(path), name)
+            # A pull must not overwrite the newer local copy with the old bucket copy.
+            store._REMOTE_SYNC["dir"] = None
+            self.assertEqual(st.list_completed_exercises()[0]["x"], 2)
+            # The upload is retried on the next pull when the bucket works.
+            _FakeHandler.fail_uploads = False
+            store._REMOTE_SYNC["dir"] = None
+            st.list_completed_exercises()
+            remote = json.loads(_FakeHandler.files[name].decode("utf-8"))
+            self.assertEqual(remote["x"], 2)
+
+    def test_deleted_exercise_does_not_come_back_on_next_pull(self):
+        with mock.patch.dict(os.environ, self.env, clear=True), \
+                mock.patch.object(store, "HISTORY_DIR", self.tmp.name):
+            path = store._write_history({"id": "abc", "name": "Demo",
+                                         "completed_date": "2026-12-31"})
+            name = os.path.basename(path)
+            self.assertIn(name, _FakeHandler.files)
+            _FakeHandler.fail_deletes = True
+            st = store.Store.__new__(store.Store)
+            self.assertTrue(st.delete_completed_exercise("abc"))
+            # Local file is gone, the bucket delete failed and is queued.
+            self.assertFalse(os.path.exists(path))
+            self.assertIn(name, _FakeHandler.files)
+            pending = os.path.join(self.tmp.name, ".remote_pending")
+            with open(pending, encoding="utf-8") as f:
+                self.assertEqual(json.load(f)[name]["op"], "delete")
+            # Next pull must not bring the exercise back and must retry the delete.
+            before = _FakeHandler.delete_attempts
+            store._REMOTE_SYNC["dir"] = None
+            self.assertEqual(st.list_completed_exercises(), [])
+            self.assertFalse(os.path.exists(path))
+            self.assertGreater(_FakeHandler.delete_attempts, before)
+            # When the bucket works again, the next pull removes the remote copy.
+            _FakeHandler.fail_deletes = False
+            store._REMOTE_SYNC["dir"] = None
+            self.assertEqual(st.list_completed_exercises(), [])
+            self.assertNotIn(name, _FakeHandler.files)
+            self.assertFalse(os.path.exists(pending))
 
     def test_history_sync_skips_decks_file(self):
         _FakeHandler.files["decks.json"] = b'{"decks": []}'
