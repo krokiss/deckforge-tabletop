@@ -121,6 +121,9 @@ How it works:
 - At server start, every `.json` file in the bucket (exercise history,
   `.reviewed.json`, `.grammar_decisions.json`) is copied into
   `data/history/` before the server takes requests.
+- When a history endpoint is called later, the server pulls new or changed
+  files from the bucket first. A short interval (5 s) avoids a bucket listing
+  on every call of one page load.
 - Each save, review run, grammar decision save, and exercise delete also
   writes to the bucket. A failed upload is logged and does not block the
   local save.

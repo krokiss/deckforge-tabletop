@@ -2507,9 +2507,7 @@ def main():
     # Pull the saved history from remote storage before taking requests, so a
     # new instance (or a wake from sleep) has the same records again.
     try:
-        import remote_store
-        if remote_store.configured():
-            remote_store.sync_down(store.HISTORY_DIR)
+        store._refresh_remote_history(force=True)
     except Exception as exc:  # noqa: BLE001 - the server still starts
         print("[server] history sync failed: %s" % exc, file=sys.stderr)
     try:

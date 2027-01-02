@@ -82,6 +82,8 @@ class RemoteStoreTests(unittest.TestCase):
     def setUp(self):
         _FakeHandler.files = {}
         _FakeHandler.uploads = 0
+        store._REMOTE_SYNC["dir"] = None
+        store._REMOTE_SYNC["at"] = 0.0
         self.httpd = ThreadingHTTPServer(("127.0.0.1", 0), _FakeHandler)
         self.thread = threading.Thread(target=self.httpd.serve_forever, daemon=True)
         self.thread.start()
@@ -136,6 +138,22 @@ class RemoteStoreTests(unittest.TestCase):
             self.assertNotIn("2026-12-31_demo_abc.json", _FakeHandler.files)
             self.assertNotIn("2026-12-31_demo_abc.reviewed.json", _FakeHandler.files)
             self.assertNotIn("2026-12-31_demo_abc.grammar_decisions.json", _FakeHandler.files)
+
+    def test_history_reads_pull_from_remote(self):
+        with mock.patch.dict(os.environ, self.env, clear=True), \
+                mock.patch.object(store, "HISTORY_DIR", self.tmp.name):
+            _FakeHandler.files["2026-12-31_remote_def.json"] = json.dumps(
+                {"id": "def", "name": "Remote", "completed_date": "2026-12-31"}
+            ).encode("utf-8")
+            st = store.Store.__new__(store.Store)
+            items = st.list_completed_exercises()
+            self.assertEqual([i["id"] for i in items], ["def"])
+            # A newer remote file shows up on the next history call.
+            _FakeHandler.files["2026-12-31_remote_ghi.json"] = json.dumps(
+                {"id": "ghi", "name": "Second", "completed_date": "2026-12-31"}
+            ).encode("utf-8")
+            store._REMOTE_SYNC["dir"] = None
+            self.assertIsNotNone(st.completed_exercise_path("ghi"))
 
     def test_history_save_and_delete_use_remote(self):
         with mock.patch.dict(os.environ, self.env, clear=True), \

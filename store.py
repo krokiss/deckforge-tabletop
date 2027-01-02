@@ -19,6 +19,29 @@ FILE = os.path.join(DATA_DIR, "decks.json")
 HISTORY_DIR = os.path.join(DATA_DIR, "history")
 
 _lock = threading.Lock()
+_REMOTE_SYNC_LOCK = threading.Lock()
+_REMOTE_SYNC = {"dir": None, "at": 0.0}
+REMOTE_SYNC_MAX_AGE = 5.0
+
+
+def _refresh_remote_history(force=False):
+    """Pull recent history files from remote storage before a history read.
+
+    Called by the history endpoints in the Store methods. It is skipped when
+    the app is local-only. A short interval avoids a bucket listing on every
+    call of one page load.
+    """
+    if not remote_store.configured():
+        return
+    now = time.time()
+    with _REMOTE_SYNC_LOCK:
+        if (not force and _REMOTE_SYNC["dir"] == HISTORY_DIR
+                and now - _REMOTE_SYNC["at"] < REMOTE_SYNC_MAX_AGE):
+            return
+    remote_store.sync_down(HISTORY_DIR)
+    with _REMOTE_SYNC_LOCK:
+        _REMOTE_SYNC["dir"] = HISTORY_DIR
+        _REMOTE_SYNC["at"] = time.time()
 
 
 def _load():
@@ -194,6 +217,7 @@ class Store:
         return bool(ex.get("is_test")) or str(ex.get("run_type") or "").lower() == "test"
 
     def list_completed_exercises(self, include_test=False):
+        _refresh_remote_history()
         with _lock:
             items = _read_history()
             if include_test:
@@ -209,6 +233,7 @@ class Store:
             return entry
 
     def get_completed_exercise(self, exercise_id):
+        _refresh_remote_history()
         with _lock:
             for ex in _read_history():
                 if ex.get("id") == exercise_id:
@@ -217,6 +242,7 @@ class Store:
 
     def completed_exercise_paths(self):
         """Return a map of exercise id -> history file path."""
+        _refresh_remote_history()
         out = {}
         with _lock:
             try:
@@ -238,6 +264,7 @@ class Store:
 
     def completed_exercise_path(self, exercise_id):
         """Return the history file path for one completed run, or None."""
+        _refresh_remote_history()
         with _lock:
             try:
                 names = os.listdir(HISTORY_DIR)
@@ -257,6 +284,7 @@ class Store:
             return None
 
     def delete_completed_exercise(self, exercise_id):
+        _refresh_remote_history()
         with _lock:
             try:
                 names = os.listdir(HISTORY_DIR)
