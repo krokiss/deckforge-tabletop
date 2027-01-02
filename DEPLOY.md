@@ -116,6 +116,10 @@ Setup:
 4. On Render: **Environment** → add `SUPABASE_URL`,
    `SUPABASE_SERVICE_ROLE_KEY`, and `SUPABASE_BUCKET` → Deploy.
 
+For local testing against Docker instead of Supabase Cloud, see
+`docker/supabase/README.md`. That stack runs on `127.0.0.1` only; Render still
+needs a public Supabase URL.
+
 How it works:
 
 - At server start, every `.json` history file in the bucket (exercise

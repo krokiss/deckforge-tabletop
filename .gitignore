@@ -27,5 +27,9 @@ data/history/
 # Live-site password for weekly.py (never committed)
 data/.live_password
 
+# Local Docker Supabase secrets (never committed)
+.env.supabase
+docker/supabase/.env.supabase
+
 # Notetaker notes from live exercises (local only, like history)
 data/notes/

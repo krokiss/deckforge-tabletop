@@ -1,0 +1,126 @@
+# Local Supabase Storage stack for DeckForge testing.
+# Note: this runs on 127.0.0.1 only. The live Render site cannot reach it.
+# Start:
+#   python docker/supabase/setup_env.py
+#   docker compose -f docker/supabase/docker-compose.yml --env-file docker/supabase/.env.supabase up -d
+
+services:
+  db:
+    image: supabase/postgres:17.6.1.136
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Run python docker/supabase/setup_env.py first}
+      POSTGRES_DB: postgres
+      JWT_SECRET: ${JWT_SECRET:?Run python docker/supabase/setup_env.py first}
+      JWT_EXP: 3600
+    volumes:
+      - supabase-db-data:/var/lib/postgresql/data
+      - ./init-db.sh:/docker-entrypoint-initdb.d/99-deckforge-roles.sh:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d postgres -h 127.0.0.1"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  rest:
+    image: postgrest/postgrest:v14.18
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      PGRST_DB_URI: postgres://authenticator:${POSTGRES_PASSWORD}@db:5432/postgres
+      PGRST_DB_SCHEMAS: public,storage
+      PGRST_DB_ANON_ROLE: anon
+      PGRST_JWT_SECRET: ${JWT_SECRET}
+      PGRST_DB_USE_LEGACY_GUCS: "false"
+
+  storage:
+    image: supabase/storage-api:v1.112.8
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+      rest:
+        condition: service_started
+    environment:
+      ANON_KEY: ${ANON_KEY:?Run python docker/supabase/setup_env.py first}
+      SERVICE_KEY: ${SUPABASE_SERVICE_ROLE_KEY:?Run python docker/supabase/setup_env.py first}
+      POSTGREST_URL: http://rest:3000
+      PGRST_JWT_SECRET: ${JWT_SECRET}
+      AUTH_JWT_SECRET: ${JWT_SECRET}
+      DATABASE_URL: postgres://supabase_storage_admin:${POSTGRES_PASSWORD}@db:5432/postgres
+      FILE_SIZE_LIMIT: 52428800
+      STORAGE_BACKEND: file
+      FILE_STORAGE_BACKEND_PATH: /var/lib/storage
+      TENANT_ID: stub
+      REGION: local
+      GLOBAL_S3_BUCKET: stub
+      ENABLE_IMAGE_TRANSFORMATION: "false"
+      IS_MULTITENANT: "false"
+    volumes:
+      - supabase-storage-data:/var/lib/storage
+    healthcheck:
+      test: ["CMD", "wget", "--no-verbose", "--tries=1", "--spider", "http://127.0.0.1:5000/status"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  bucket-init:
+    image: python:3.12-alpine
+    restart: "no"
+    depends_on:
+      storage:
+        condition: service_healthy
+    environment:
+      STORAGE_INTERNAL_URL: http://storage:5000
+      SERVICE_KEY: ${SUPABASE_SERVICE_ROLE_KEY}
+      BUCKET_NAME: ${SUPABASE_BUCKET:-deckforge-history}
+    command:
+      - python
+      - -c
+      - |
+        import json, os, sys, urllib.error, urllib.request
+        base = os.environ["STORAGE_INTERNAL_URL"].rstrip("/")
+        key = os.environ["SERVICE_KEY"]
+        bucket = os.environ["BUCKET_NAME"]
+        hdrs = {
+            "apikey": key,
+            "Authorization": "Bearer " + key,
+            "Content-Type": "application/json",
+        }
+        body = json.dumps({"id": bucket, "name": bucket, "public": False}).encode("utf-8")
+        req = urllib.request.Request(base + "/bucket", data=body, method="POST", headers=hdrs)
+        try:
+            with urllib.request.urlopen(req, timeout=30) as resp:
+                print(f"Created private bucket '{bucket}' (HTTP {resp.status})")
+        except urllib.error.HTTPError as exc:
+            detail = exc.read().decode("utf-8", errors="replace")
+            if exc.code in (400, 409) and ("already exists" in detail.lower() or "duplicate" in detail.lower()):
+                print(f"Bucket '{bucket}' already exists")
+            else:
+                print(f"Failed to create bucket '{bucket}': HTTP {exc.code} {detail}", file=sys.stderr)
+                sys.exit(1)
+        check = urllib.request.Request(base + "/bucket/" + bucket, method="GET", headers=hdrs)
+        with urllib.request.urlopen(check, timeout=30) as resp:
+            info = json.loads(resp.read().decode("utf-8"))
+            if info.get("public"):
+                print(f"ERROR: bucket '{bucket}' is public", file=sys.stderr)
+                sys.exit(1)
+            print(f"Verified private bucket '{bucket}'")
+
+  gateway:
+    image: nginx:alpine
+    restart: unless-stopped
+    depends_on:
+      storage:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:${SUPABASE_PORT:-54321}:80"
+    volumes:
+      - ./nginx.conf:/etc/nginx/conf.d/default.conf:ro
+
+volumes:
+  supabase-db-data:
+  supabase-storage-data:
