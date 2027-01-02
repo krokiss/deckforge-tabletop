@@ -118,9 +118,13 @@ Setup:
 
 How it works:
 
-- At server start, every `.json` file in the bucket (exercise history,
-  `.reviewed.json`, `.grammar_decisions.json`) is copied into
+- At server start, every `.json` history file in the bucket (exercise
+  history, `.reviewed.json`, `.grammar_decisions.json`) is copied into
   `data/history/` before the server takes requests.
+- At server start, the bucket copy of `decks.json` is copied into
+  `data/decks.json` before the server takes requests. Each deck create,
+  update, and delete uploads `data/decks.json` again. Deck edits on the live
+  site therefore survive a deploy or a wake from sleep.
 - When a history endpoint is called later, the server pulls new or changed
   files from the bucket first. A short interval (5 s) avoids a bucket listing
   on every call of one page load.
@@ -130,7 +134,11 @@ How it works:
 - Without these variables the app runs as before and stores history only on
   the local disk. `/healthz` reports `history_storage` as `supabase` or
   `local`.
-- `data/decks.json` is not uploaded; it stays in the repo and image.
+- Bucket files: history files (date-named `.json`) and `decks.json`. The
+  history sync skips `decks.json`. If the bucket has no `decks.json`, the
+  app keeps the local `data/decks.json` (the decks shipped in the repo).
+  A bucket `decks.json` that is not valid JSON with a `decks` list is
+  ignored, and the local file stays as it is.
 
 ## Important: data persistence on free hosts
 

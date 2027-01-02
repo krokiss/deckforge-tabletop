@@ -85,6 +85,7 @@ class RemoteStoreTests(unittest.TestCase):
         _FakeHandler.uploads = 0
         store._REMOTE_SYNC["dir"] = None
         store._REMOTE_SYNC["at"] = 0.0
+        store._DECKS_SYNC["at"] = 0.0
         self.httpd = ThreadingHTTPServer(("127.0.0.1", 0), _FakeHandler)
         self.thread = threading.Thread(target=self.httpd.serve_forever, daemon=True)
         self.thread.start()
@@ -201,6 +202,98 @@ class RemoteStoreTests(unittest.TestCase):
                     health = json.loads(r.read().decode("utf-8"))
                 self.assertEqual(health["history_storage"], "supabase")
             finally:
+                captured[0].shutdown()
+                captured[0].server_close()
+                thread.join(timeout=5)
+
+    def test_history_sync_skips_decks_file(self):
+        _FakeHandler.files["decks.json"] = b'{"decks": []}'
+        dest = tempfile.TemporaryDirectory()
+        try:
+            with mock.patch.dict(os.environ, self.env, clear=True):
+                res = remote_store.sync_down(dest.name)
+            self.assertEqual(res["downloaded"], 0)
+            self.assertFalse(os.path.exists(os.path.join(dest.name, "decks.json")))
+        finally:
+            dest.cleanup()
+
+    def test_pull_decks_copies_bucket_file_and_skips_bad_data(self):
+        target = os.path.join(self.tmp.name, "decks.json")
+        with mock.patch.dict(os.environ, self.env, clear=True):
+            # No bucket file yet: the local file stays absent.
+            self.assertFalse(remote_store.pull_decks(target))
+            self.assertFalse(os.path.exists(target))
+            # A remote file is copied.
+            _FakeHandler.files["decks.json"] = json.dumps(
+                {"decks": [{"id": "r1", "name": "Remote"}]}).encode("utf-8")
+            self.assertTrue(remote_store.pull_decks(target))
+            with open(target, encoding="utf-8") as f:
+                self.assertEqual(json.load(f)["decks"][0]["id"], "r1")
+            # Same content again: no change.
+            self.assertFalse(remote_store.pull_decks(target))
+            # Bad remote data is ignored and the local file stays.
+            _FakeHandler.files["decks.json"] = b"not json"
+            self.assertFalse(remote_store.pull_decks(target))
+            with open(target, encoding="utf-8") as f:
+                self.assertEqual(json.load(f)["decks"][0]["id"], "r1")
+
+    def test_deck_changes_push_decks_file(self):
+        decks_path = os.path.join(self.tmp.name, "decks.json")
+        with mock.patch.dict(os.environ, self.env, clear=True), \
+                mock.patch.object(store, "FILE", decks_path), \
+                mock.patch.object(store, "DATA_DIR", self.tmp.name):
+            st = store.Store.__new__(store.Store)
+            st.doc = {"decks": []}
+            d = st.create_deck("First", [], [], {})
+            self.assertIn("decks.json", _FakeHandler.files)
+            remote = json.loads(_FakeHandler.files["decks.json"].decode("utf-8"))
+            self.assertEqual([x["name"] for x in remote["decks"]], ["First"])
+            st.update_deck(d["id"], name="Renamed")
+            remote = json.loads(_FakeHandler.files["decks.json"].decode("utf-8"))
+            self.assertEqual(remote["decks"][0]["name"], "Renamed")
+            self.assertTrue(st.delete_deck(d["id"]))
+            remote = json.loads(_FakeHandler.files["decks.json"].decode("utf-8"))
+            self.assertEqual(remote["decks"], [])
+
+    def test_server_start_pulls_decks_before_serving(self):
+        import server
+        remote_doc = {"decks": [{"id": "r1", "name": "Remote Deck", "slides": [],
+                                 "injects": [], "meta": {},
+                                 "created": "2026-12-31T00:00:00",
+                                 "updated": "2026-12-31T00:00:00"}]}
+        _FakeHandler.files["decks.json"] = json.dumps(remote_doc).encode("utf-8")
+        decks_path = os.path.join(self.tmp.name, "decks.json")
+        captured = []
+        real_server = server.ThreadingHTTPServer
+
+        def make_httpd(addr, handler):
+            httpd = real_server(("127.0.0.1", 0), handler)
+            captured.append(httpd)
+            return httpd
+
+        old_doc = server.store.doc
+        env = dict(self.env)
+        env.pop("LANGUAGETOOL_URL", None)
+        with mock.patch.dict(os.environ, env, clear=True), \
+                mock.patch.object(store, "FILE", decks_path), \
+                mock.patch.object(store, "DATA_DIR", self.tmp.name), \
+                mock.patch.object(store, "HISTORY_DIR", os.path.join(self.tmp.name, "history")), \
+                mock.patch.object(server, "ThreadingHTTPServer", make_httpd), \
+                mock.patch.object(sys, "argv", ["server.py", "--port", "0"]):
+            thread = threading.Thread(target=server.main, daemon=True)
+            thread.start()
+            deadline = time.time() + 5
+            while not captured and time.time() < deadline:
+                time.sleep(0.02)
+            self.assertTrue(captured, "server did not start")
+            try:
+                # The pull is done before the server takes requests.
+                self.assertTrue(os.path.isfile(decks_path))
+                with open(decks_path, encoding="utf-8") as f:
+                    self.assertEqual(json.load(f)["decks"][0]["id"], "r1")
+                self.assertEqual([d["id"] for d in server.store.list_decks()], ["r1"])
+            finally:
+                server.store.doc = old_doc
                 captured[0].shutdown()
                 captured[0].server_close()
                 thread.join(timeout=5)

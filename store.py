@@ -21,6 +21,8 @@ HISTORY_DIR = os.path.join(DATA_DIR, "history")
 _lock = threading.Lock()
 _REMOTE_SYNC_LOCK = threading.Lock()
 _REMOTE_SYNC = {"dir": None, "at": 0.0}
+_DECKS_SYNC_LOCK = threading.Lock()
+_DECKS_SYNC = {"at": 0.0}
 REMOTE_SYNC_MAX_AGE = 5.0
 
 
@@ -42,6 +44,29 @@ def _refresh_remote_history(force=False):
     with _REMOTE_SYNC_LOCK:
         _REMOTE_SYNC["dir"] = HISTORY_DIR
         _REMOTE_SYNC["at"] = time.time()
+
+
+def _refresh_remote_decks(force=False):
+    """Pull data/decks.json from remote storage.
+
+    Called at server start before the server takes requests. Returns True when
+    the local file changed and the in-memory decks must be reloaded.
+    """
+    if not remote_store.configured():
+        return False
+    now = time.time()
+    with _DECKS_SYNC_LOCK:
+        if not force and now - _DECKS_SYNC["at"] < REMOTE_SYNC_MAX_AGE:
+            return False
+    changed = remote_store.pull_decks(FILE)
+    with _DECKS_SYNC_LOCK:
+        _DECKS_SYNC["at"] = time.time()
+    return changed
+
+
+def _push_decks():
+    """Upload data/decks.json after a deck change. A failed upload only logs."""
+    remote_store.push_decks(FILE)
 
 
 def _load():
@@ -163,6 +188,15 @@ class Store:
             "updated": _now(),
         }
 
+    def reload_decks(self):
+        """Reload the decks from disk after a remote pull. Returns True on success."""
+        with _lock:
+            doc = _load()
+            if doc is None:
+                return False
+            self.doc = doc
+            return True
+
     def list_decks(self):
         with _lock:
             return [{"id": d["id"], "name": d["name"], "updated": d["updated"],
@@ -180,6 +214,7 @@ class Store:
             d = self._record(name, slides, injects, meta)
             self.doc["decks"].append(d)
             _save(self.doc)
+            _push_decks()
             return dict(d)
 
     def update_deck(self, did, name=None, slides=None, injects=None, meta=None):
@@ -196,6 +231,7 @@ class Store:
                         d["meta"] = meta
                     d["updated"] = _now()
                     _save(self.doc)
+                    _push_decks()
                     return dict(d)
             return None
 
@@ -205,6 +241,7 @@ class Store:
             self.doc["decks"] = [d for d in self.doc["decks"] if d["id"] != did]
             if len(self.doc["decks"]) != before:
                 _save(self.doc)
+                _push_decks()
                 return True
             return False
 

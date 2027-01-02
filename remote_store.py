@@ -1,16 +1,18 @@
-"""Remote history storage for hosted DeckForge instances.
+"""Remote storage for hosted DeckForge instances.
 
-Render's free tier has an ephemeral disk: files written under data/history are
-lost when the instance redeploys or wakes from sleep. When SUPABASE_URL and a
-Supabase key are set in the environment, this module keeps the history files
-(exercise JSON, .reviewed.json sidecars and .grammar_decisions.json sidecars)
-in a Supabase Storage bucket as well as on the local disk:
+Render's free tier has an ephemeral disk: files written under data/ are lost
+when the instance redeploys or wakes from sleep. When SUPABASE_URL and a
+Supabase key are set in the environment, this module keeps the data in a
+Supabase Storage bucket as well as on the local disk:
 
-- sync_down() copies every JSON file in the bucket into data/history/ at
-  server start.
+- sync_down() copies every JSON history file in the bucket into
+  data/history/ at server start.
 - push_file() uploads one history file after the server writes it.
 - delete_related() removes a history file and its sidecars from the bucket
   when an exercise is deleted.
+- pull_decks() copies the bucket copy of data/decks.json to the local disk
+  at server start. push_decks() uploads it after each deck change. The
+  bucket file is named decks.json and is not part of the history sync.
 
 Without the environment variables the module does nothing, so local use and
 tests stay unchanged. It uses only the Python standard library.
@@ -24,6 +26,7 @@ import urllib.parse
 import urllib.request
 
 DEFAULT_BUCKET = "deckforge-history"
+DECKS_NAME = "decks.json"
 
 
 def _config():
@@ -151,6 +154,72 @@ def delete_related(path):
     return ok
 
 
+def _upload_name(cfg, name, data, what=None):
+    try:
+        _upload(cfg, name, data)
+        return True
+    except Exception as exc:  # noqa: BLE001 - keep the local save working
+        print("[remote_store] upload failed for %s: %s" % (what or name, exc), file=sys.stderr)
+        return False
+
+
+def push_decks(path):
+    """Upload data/decks.json to the bucket. Returns True when uploaded."""
+    cfg = _config()
+    if not cfg or not path or not os.path.isfile(path):
+        return False
+    try:
+        with open(path, "rb") as f:
+            data = f.read()
+    except OSError as exc:
+        print("[remote_store] upload failed for %s: %s" % (DECKS_NAME, exc), file=sys.stderr)
+        return False
+    return _upload_name(cfg, DECKS_NAME, data, "decks.json")
+
+
+def pull_decks(path):
+    """Copy the bucket copy of data/decks.json to path.
+
+    Returns True only when the local file changed. A missing bucket file or a
+    file that is not a valid decks document leaves the local file unchanged.
+    """
+    cfg = _config()
+    if not cfg or not path:
+        return False
+    try:
+        data = _download(cfg, DECKS_NAME)
+    except urllib.error.HTTPError as exc:
+        if exc.code == 404:
+            return False
+        print("[remote_store] download failed for %s: %s" % (DECKS_NAME, exc), file=sys.stderr)
+        return False
+    except Exception as exc:  # noqa: BLE001 - the server still starts
+        print("[remote_store] download failed for %s: %s" % (DECKS_NAME, exc), file=sys.stderr)
+        return False
+    try:
+        doc = json.loads(data.decode("utf-8"))
+    except (UnicodeDecodeError, ValueError):
+        doc = None
+    if not isinstance(doc, dict) or not isinstance(doc.get("decks"), list):
+        print("[remote_store] %s in the bucket is not a valid decks file" % DECKS_NAME,
+              file=sys.stderr)
+        return False
+    try:
+        with open(path, "rb") as f:
+            if f.read() == data:
+                return False
+    except OSError:
+        pass
+    parent = os.path.dirname(path)
+    if parent:
+        os.makedirs(parent, exist_ok=True)
+    tmp = path + ".tmp"
+    with open(tmp, "wb") as f:
+        f.write(data)
+    os.replace(tmp, path)
+    return True
+
+
 def sync_down(history_dir):
     """Copy every JSON history file from the bucket into history_dir."""
     cfg = _config()
@@ -165,7 +234,7 @@ def sync_down(history_dir):
         print("[remote_store] could not list bucket: %s" % exc, file=sys.stderr)
         return {"configured": True, "downloaded": 0, "failed": 1, "error": str(exc)}
     for name in names:
-        if not name.endswith(".json"):
+        if not name.endswith(".json") or name == DECKS_NAME:
             continue
         try:
             data = _download(cfg, name)

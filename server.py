@@ -24,7 +24,7 @@ import analyzer
 import notetaker
 import renderer
 from scenarios import map_owner
-from store import Store, _refresh_remote_history
+from store import Store, _refresh_remote_history, _refresh_remote_decks
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
 STATIC = os.path.join(ROOT, "static")
@@ -2510,6 +2510,13 @@ def main():
         _refresh_remote_history(force=True)
     except Exception as exc:  # noqa: BLE001 - the server still starts
         print("[server] history sync failed: %s" % exc, file=sys.stderr)
+    # Pull the saved decks from remote storage before taking requests, so deck
+    # edits on the live site survive a deploy or a wake from sleep.
+    try:
+        if _refresh_remote_decks(force=True):
+            store.reload_decks()
+    except Exception as exc:  # noqa: BLE001 - the server still starts
+        print("[server] deck sync failed: %s" % exc, file=sys.stderr)
     try:
         httpd = ThreadingHTTPServer((args.host, args.port), Handler)
     except OSError as exc:
