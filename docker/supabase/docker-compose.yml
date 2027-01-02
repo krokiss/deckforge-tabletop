@@ -77,38 +77,9 @@ services:
       STORAGE_INTERNAL_URL: http://storage:5000
       SERVICE_KEY: ${SUPABASE_SERVICE_ROLE_KEY}
       BUCKET_NAME: ${SUPABASE_BUCKET:-deckforge-history}
-    command:
-      - python
-      - -c
-      - |
-        import json, os, sys, urllib.error, urllib.request
-        base = os.environ["STORAGE_INTERNAL_URL"].rstrip("/")
-        key = os.environ["SERVICE_KEY"]
-        bucket = os.environ["BUCKET_NAME"]
-        hdrs = {
-            "apikey": key,
-            "Authorization": "Bearer " + key,
-            "Content-Type": "application/json",
-        }
-        body = json.dumps({"id": bucket, "name": bucket, "public": False}).encode("utf-8")
-        req = urllib.request.Request(base + "/bucket", data=body, method="POST", headers=hdrs)
-        try:
-            with urllib.request.urlopen(req, timeout=30) as resp:
-                print(f"Created private bucket '{bucket}' (HTTP {resp.status})")
-        except urllib.error.HTTPError as exc:
-            detail = exc.read().decode("utf-8", errors="replace")
-            if exc.code in (400, 409) and ("already exists" in detail.lower() or "duplicate" in detail.lower()):
-                print(f"Bucket '{bucket}' already exists")
-            else:
-                print(f"Failed to create bucket '{bucket}': HTTP {exc.code} {detail}", file=sys.stderr)
-                sys.exit(1)
-        check = urllib.request.Request(base + "/bucket/" + bucket, method="GET", headers=hdrs)
-        with urllib.request.urlopen(check, timeout=30) as resp:
-            info = json.loads(resp.read().decode("utf-8"))
-            if info.get("public"):
-                print(f"ERROR: bucket '{bucket}' is public", file=sys.stderr)
-                sys.exit(1)
-            print(f"Verified private bucket '{bucket}'")
+    volumes:
+      - ./init_bucket.py:/app/init_bucket.py:ro
+    command: ["python", "/app/init_bucket.py"]
 
   gateway:
     image: nginx:alpine
