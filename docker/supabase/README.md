@@ -26,6 +26,29 @@ This folder runs Supabase Storage locally in Docker for testing `remote_store.py
 
    This writes `docker/supabase/.env.supabase` (ignored by git and `sync.py`).
    Do not commit or share that file.
+
+   **If the PostgreSQL data volume already exists, you cannot change secrets later
+   by regenerating `.env.supabase` and restarting.**
+
+   - `init-db.sh` only runs during the first container start, when the database
+     volume is empty.
+   - On a later start, Postgres reuses the existing volume and skips
+     `init-db.sh`. Regenerating the file does not change the passwords already
+     stored in Postgres.
+   - If you change `POSTGRES_PASSWORD` or `JWT_SECRET` in the env file after
+     the first boot, the stack will start, but the old credentials stay active
+     in the database.
+
+   To pick fresh secrets after the first boot, recreate the database volume:
+
+   ```powershell
+   docker compose -f docker/supabase/docker-compose.yml --env-file docker/supabase/.env.supabase down -v
+   python docker/supabase/setup_env.py
+   docker compose -f docker/supabase/docker-compose.yml --env-file docker/supabase/.env.supabase up -d
+   ```
+
+   This deletes the local data volume. Any objects or history you stored in the
+   local stack are gone; only the bucket structure is recreated from scratch.
 3. Start the containers:
 
    ```powershell
