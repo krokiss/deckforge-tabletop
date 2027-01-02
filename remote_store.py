@@ -113,13 +113,36 @@ def _upload(cfg, name, data):
     }, timeout=60)
 
 
+def _is_not_found(exc):
+    """True when Supabase Storage reports a missing object.
+
+    Supabase Storage returns HTTP 400 with statusCode "404" / error
+    "not_found" / code "NoSuchKey" instead of HTTP 404 for missing objects.
+    """
+    if exc.code == 404:
+        return True
+    if exc.code != 400:
+        return False
+    try:
+        data = json.loads(exc.read().decode("utf-8"))
+    except (OSError, UnicodeDecodeError, ValueError):
+        return False
+    if not isinstance(data, dict):
+        return False
+    return (
+        str(data.get("statusCode", "")) == "404"
+        or str(data.get("error", "")).lower() == "not_found"
+        or data.get("code") == "NoSuchKey"
+    )
+
+
 def _delete(cfg, name):
     path = "/object/%s/%s" % (urllib.parse.quote(cfg[2]), urllib.parse.quote(name))
     try:
         _request(cfg, "DELETE", path)
         return True
     except urllib.error.HTTPError as exc:
-        if exc.code == 404:
+        if _is_not_found(exc):
             return False
         raise
 
@@ -307,7 +330,7 @@ def pull_decks(path):
     try:
         data = _download(cfg, DECKS_NAME)
     except urllib.error.HTTPError as exc:
-        if exc.code == 404:
+        if _is_not_found(exc):
             return False
         print("[remote_store] download failed for %s: %s" % (DECKS_NAME, exc), file=sys.stderr)
         return False

@@ -392,6 +392,37 @@ class RemoteStoreTests(unittest.TestCase):
             tr.record_grammar_decisions(path, [{"question": "Q1", "offset": 4}], [])
         self.assertIn("2026-12-31_demo_abc.grammar_decisions.json", _FakeHandler.files)
 
+    def test_http_400_no_such_key_treated_as_missing(self):
+        import io
+        import urllib.error
+
+        def fake_400_missing(*args, **kwargs):
+            body = json.dumps({
+                "statusCode": "404",
+                "error": "not_found",
+                "message": "Object not found",
+                "code": "NoSuchKey",
+            }).encode("utf-8")
+            raise urllib.error.HTTPError("http://fake", 400, "Bad Request", {}, io.BytesIO(body))
+
+        def fake_400_other(*args, **kwargs):
+            body = json.dumps({"statusCode": "400", "error": "invalid", "message": "Bad"}).encode("utf-8")
+            raise urllib.error.HTTPError("http://fake", 400, "Bad Request", {}, io.BytesIO(body))
+
+        path = os.path.join(self.tmp.name, "missing_sidecars.json")
+        decks_path = os.path.join(self.tmp.name, "decks.json")
+        with mock.patch.dict(os.environ, self.env, clear=True):
+            with mock.patch.object(remote_store, "_request", side_effect=fake_400_missing):
+                self.assertFalse(remote_store.delete_related(path))
+                self.assertFalse(remote_store.pull_decks(decks_path))
+                self.assertEqual(remote_store._read_pending(self.tmp.name), {})
+
+            with mock.patch.object(remote_store, "_request", side_effect=fake_400_other):
+                self.assertFalse(remote_store.delete_related(path))
+                pending = remote_store._read_pending(self.tmp.name)
+                self.assertIn("missing_sidecars.json", pending)
+                self.assertEqual(pending["missing_sidecars.json"]["op"], "delete")
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

@@ -10,6 +10,7 @@
   fi
   psql -v ON_ERROR_STOP=1 --username "$admin_user" --dbname "$POSTGRES_DB" \
     -v pw="$POSTGRES_PASSWORD" <<'EOSQL'
+SET log_statement = 'none';
 ALTER ROLE authenticator WITH LOGIN PASSWORD :'pw';
 ALTER ROLE supabase_storage_admin WITH LOGIN PASSWORD :'pw';
 EOSQL
