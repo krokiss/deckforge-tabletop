@@ -2349,6 +2349,9 @@ function _reviewCellHtml(ex) {
     return '<span class="dash-review-none">-</span>';
   }
   const parts = [];
+  if (r.stale) {
+    parts.push(`<button class="dash-badge review-todo" onclick="openGrammarReview('${ex.id}')" title="The history file changed after the review. Open the review to review it again.">Review out of date</button>`);
+  }
   const pending = Number(r.pending_drafts || 0);
   if (pending > 0) {
     parts.push(`<button class="dash-badge review-todo" onclick="openGrammarReview('${ex.id}')" title="Open the review to accept or reject these grammar drafts">${pending} draft${pending === 1 ? '' : 's'} to decide</button>`);

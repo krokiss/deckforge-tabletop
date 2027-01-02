@@ -321,6 +321,7 @@ class ReviewIntegrationTests(_ReviewIntegrationTestsBase):
 
     def _write_review_fixture(self):
         sidecar = {
+            "history_sha256": tr.history_fingerprint(self.tmp_path),
             "question_reviews": [
                 {"question": "Q1", "summary": "The team discussed the event.", "captured": True,
                  "issues": [], "pending": [
@@ -362,6 +363,7 @@ class ReviewIntegrationTests(_ReviewIntegrationTestsBase):
 
     def test_review_status_for_counts_pending_drafts(self):
         sidecar = {
+            "history_sha256": tr.history_fingerprint(self.tmp_path),
             "question_reviews": [
                 {"question": "Q1", "summary": "The team discussed the event.", "captured": True,
                  "issues": [], "pending": [
@@ -388,6 +390,93 @@ class ReviewIntegrationTests(_ReviewIntegrationTestsBase):
         self.assertEqual(status["pending_drafts"], 0)
         self.assertIsNone(status["audit_pass"])
         self.assertFalse(tr.review_status_for(None)["has_sidecar"])
+
+    def test_run_review_writes_history_fingerprint(self):
+        sidecar = tr.run_review(self.tmp_path)
+        self.assertEqual(sidecar["history_sha256"], tr.history_fingerprint(self.tmp_path))
+        self.assertFalse(tr.sidecar_stale(self.tmp_path))
+
+    def test_sidecar_is_stale_after_history_change(self):
+        tr.run_review(self.tmp_path)
+        self.assertFalse(tr.sidecar_stale(self.tmp_path))
+        # Change the history file after the review.
+        with open(self.tmp_path, encoding="utf-8") as f:
+            data = json.load(f)
+        data["transcript"] = list(data.get("transcript") or []) + [
+            {"text": "A new line added after the review.", "speaker_id": 1, "ts": "9"}]
+        with open(self.tmp_path, "w", encoding="utf-8") as f:
+            json.dump(data, f)
+        self.assertTrue(tr.sidecar_stale(self.tmp_path))
+        # A new review makes the sidecar fresh again.
+        tr.run_review(self.tmp_path)
+        self.assertFalse(tr.sidecar_stale(self.tmp_path))
+
+    def test_old_sidecar_without_fingerprint_is_stale(self):
+        sidecar = {"question_reviews": [], "audit": {"pass": True, "notes": []}}
+        with open(self.tmp_path.replace(".json", ".reviewed.json"), "w", encoding="utf-8") as f:
+            json.dump(sidecar, f)
+        self.assertTrue(tr.sidecar_stale(self.tmp_path))
+
+    def test_review_status_marks_stale_and_hides_old_audit(self):
+        tr.run_review(self.tmp_path)
+        self.assertFalse(tr.review_status_for(self.tmp_path)["stale"])
+        with open(self.tmp_path, encoding="utf-8") as f:
+            data = json.load(f)
+        data["transcript"] = []
+        with open(self.tmp_path, "w", encoding="utf-8") as f:
+            json.dump(data, f)
+        status = tr.review_status_for(self.tmp_path)
+        self.assertTrue(status["has_sidecar"])
+        self.assertTrue(status["stale"])
+        self.assertIsNone(status["audit_pass"])
+        self.assertEqual(status["pending_drafts"], 0)
+        self.assertTrue(status["audit_notes"])
+
+    def test_finalized_reviews_ignores_stale_sidecar(self):
+        self._write_review_fixture()
+        self.assertEqual(len(tr.finalized_reviews_for(self.tmp_path)), 1)
+        with open(self.tmp_path, encoding="utf-8") as f:
+            data = json.load(f)
+        data["name"] = "Changed after the review"
+        with open(self.tmp_path, "w", encoding="utf-8") as f:
+            json.dump(data, f)
+        self.assertEqual(tr.finalized_reviews_for(self.tmp_path), [])
+
+    def test_audit_gate_re_reviews_stale_sidecar(self):
+        from tests import audit_ready
+        data = _synthetic_history(self.tmp_path)
+        data["aar_version"] = 2
+        with open(self.tmp_path, "w", encoding="utf-8") as f:
+            json.dump(data, f)
+        # An old sidecar claims the audit passed, but it is for other history text.
+        sidecar_path = self.tmp_path.replace(".json", ".reviewed.json")
+        with open(sidecar_path, "w", encoding="utf-8") as f:
+            json.dump({"history_sha256": "0" * 64,
+                       "audit": {"pass": True, "notes": ["No blockers found."]}}, f)
+        audit = audit_ready.review_history(self.tmp_path)
+        self.assertFalse(audit.get("pass"))
+        with open(sidecar_path, encoding="utf-8") as f:
+            fresh = json.load(f)
+        self.assertEqual(fresh["history_sha256"], tr.history_fingerprint(self.tmp_path))
+        self.assertFalse(tr.sidecar_stale(self.tmp_path))
+
+    def test_audit_gate_main_fails_on_stale_passing_sidecar(self):
+        from tests import audit_ready
+        from unittest import mock
+        data = _synthetic_history(self.tmp_path)
+        data["aar_version"] = 2
+        with open(self.tmp_path, "w", encoding="utf-8") as f:
+            json.dump(data, f)
+        # Old sidecar without a fingerprint claims a pass.
+        sidecar_path = self.tmp_path.replace(".json", ".reviewed.json")
+        with open(sidecar_path, "w", encoding="utf-8") as f:
+            json.dump({"audit": {"pass": True, "notes": ["No blockers found."]}}, f)
+        with mock.patch.object(audit_ready, "HISTORY_DIR", self._tmp_dir.name):
+            code = audit_ready.main([])
+        self.assertEqual(code, 1)
+        with open(sidecar_path, encoding="utf-8") as f:
+            fresh = json.load(f)
+        self.assertEqual(fresh["history_sha256"], tr.history_fingerprint(self.tmp_path))
 
     def test_record_grammar_decisions_writes_keyed_entries(self):
         tr.record_grammar_decisions(

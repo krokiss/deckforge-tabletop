@@ -23,6 +23,11 @@ on history that is intentionally left unchanged.
 
 When run with --all, the step also re-checks sidecars that already exist. That
 is useful when the reviewer itself changes and older sidecars need a fresh pass.
+
+A sidecar records the SHA-256 of the history file it reviewed. When the
+history file changed after the review, or when an old sidecar has no
+fingerprint, the sidecar is stale. The gate then runs the review again on the
+current history file instead of using the old audit result.
 """
 
 import argparse
@@ -63,7 +68,10 @@ def audit_from_sidecar(sidecar_path):
 def review_history(history_path):
     sidecar_path = os.path.splitext(history_path)[0] + ".reviewed.json"
     if os.path.isfile(sidecar_path):
-        return audit_from_sidecar(sidecar_path)
+        if not tr.sidecar_stale(history_path):
+            return audit_from_sidecar(sidecar_path)
+        print("[audit_ready] %s: review sidecar is stale, re-reviewing"
+              % os.path.basename(history_path))
     sidecar = tr.run_review(history_path)
     return sidecar["audit"]
 

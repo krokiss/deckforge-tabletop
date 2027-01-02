@@ -2293,7 +2293,7 @@ class Handler(BaseHTTPRequestHandler):
                 else:
                     import transcript_review as tr
                     sidecar_path = tr.sidecar_path(history_path)
-                    if os.path.isfile(sidecar_path):
+                    if os.path.isfile(sidecar_path) and not tr.sidecar_stale(history_path):
                         with open(sidecar_path, encoding="utf-8") as f:
                             sidecar = json.load(f)
                     else:

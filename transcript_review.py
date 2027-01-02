@@ -24,6 +24,7 @@ The app keeps everything local. No text leaves this machine.
 
 import argparse
 import glob
+import hashlib
 import json
 import os
 import re
@@ -470,10 +471,50 @@ def sidecar_path(history_path):
     return os.path.splitext(history_path)[0] + ".reviewed.json"
 
 
+def history_fingerprint(history_path):
+    """SHA-256 of one history file, as hex text."""
+    h = hashlib.sha256()
+    with open(history_path, "rb") as fh:
+        for chunk in iter(lambda: fh.read(65536), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def sidecar_stale(history_path):
+    """True when the sidecar exists but was made from a different history file.
+
+    The sidecar records the SHA-256 of the history file it reviewed. A sidecar
+    without that value (an old sidecar) counts as stale, because it cannot
+    prove it matches the current history.
+    """
+    if not history_path:
+        return False
+    sc_path = sidecar_path(history_path)
+    if not os.path.isfile(sc_path):
+        return False
+    try:
+        with open(sc_path, encoding="utf-8") as fh:
+            sidecar = json.load(fh)
+    except (OSError, ValueError):
+        return True
+    if not isinstance(sidecar, dict):
+        return True
+    recorded = sidecar.get("history_sha256")
+    if not isinstance(recorded, str) or not recorded:
+        return True
+    try:
+        current = history_fingerprint(history_path)
+    except OSError:
+        return True
+    return recorded != current
+
+
 def run_review(history_path):
     """Review one exercise history file and write a .reviewed.json sidecar."""
-    with open(history_path, encoding="utf-8") as fh:
-        history = json.load(fh)
+    with open(history_path, "rb") as fh:
+        raw = fh.read()
+    history_sha256 = hashlib.sha256(raw).hexdigest()
+    history = json.loads(raw.decode("utf-8"))
 
     slides = history.get("slides") or []
     transcript = history.get("transcript") or []
@@ -512,6 +553,7 @@ def run_review(history_path):
     sidecar = {
         "reviewed_at": _now_iso(),
         "history": os.path.basename(history_path),
+        "history_sha256": history_sha256,
         "scenario_title": scenario_title,
         "curated_summary": curated_summary,
         "question_reviews": question_reviews,
@@ -725,9 +767,18 @@ def review_status_for(history_path):
     Returns pending_drafts (grammar drafts with no accept or reject yet),
     audit_pass (True, False, or None when there is no sidecar) and audit_notes.
     """
-    empty = {"has_sidecar": False, "pending_drafts": 0, "audit_pass": None, "audit_notes": []}
+    empty = {"has_sidecar": False, "stale": False, "pending_drafts": 0,
+             "audit_pass": None, "audit_notes": []}
     if not history_path:
         return empty
+    if sidecar_stale(history_path):
+        return {
+            "has_sidecar": True,
+            "stale": True,
+            "pending_drafts": 0,
+            "audit_pass": None,
+            "audit_notes": ["The review is from an older history file. Review it again."],
+        }
     sc_path = sidecar_path(history_path)
     try:
         with open(sc_path, encoding="utf-8") as fh:
@@ -745,6 +796,7 @@ def review_status_for(history_path):
     notes = audit.get("notes") or []
     return {
         "has_sidecar": True,
+        "stale": False,
         "pending_drafts": pending,
         "audit_pass": audit.get("pass"),
         "audit_notes": [str(n) for n in notes] if isinstance(notes, list) else [],
@@ -759,6 +811,8 @@ def finalized_reviews_for(history_path):
     Accepted corrections replace the summary text. Rejected items and items
     with no decision keep the original text. Returns [] when there is no sidecar.
     """
+    if sidecar_stale(history_path):
+        return []
     sc_path = sidecar_path(history_path)
     try:
         with open(sc_path, encoding="utf-8") as fh:
@@ -836,7 +890,7 @@ def main():
         return 2
 
     sc_path = sidecar_path(args.history)
-    if os.path.isfile(sc_path):
+    if os.path.isfile(sc_path) and not sidecar_stale(args.history):
         with open(sc_path, encoding="utf-8") as fh:
             sidecar = json.load(fh)
     else:
