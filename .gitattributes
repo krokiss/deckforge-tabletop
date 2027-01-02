@@ -1,0 +1,2 @@
+# Keep shell scripts LF-only on Windows checkouts so Linux containers can run them.
+docker/supabase/init-db.sh text eol=lf
