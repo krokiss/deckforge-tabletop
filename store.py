@@ -11,6 +11,7 @@ import time
 import uuid
 
 from samples import SAMPLE_DECKS
+import remote_store
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
 DATA_DIR = os.path.join(ROOT, "data")
@@ -67,6 +68,7 @@ def _write_history(entry):
         json.dump(entry, f, ensure_ascii=False, indent=2)
         f.write("\n")
     os.replace(tmp, path)
+    remote_store.push_file(path)
     return path
 
 
@@ -272,6 +274,7 @@ class Store:
                 if isinstance(data, dict) and data.get("id") == exercise_id:
                     try:
                         os.remove(path)
+                        remote_store.delete_related(path)
                         return True
                     except OSError:
                         return False

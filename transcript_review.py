@@ -36,6 +36,7 @@ if ROOT not in sys.path:
     sys.path.insert(0, ROOT)
 
 import analyzer
+import remote_store
 import scenarios
 import server
 
@@ -524,6 +525,7 @@ def run_review(history_path):
     with open(tmp, "w", encoding="utf-8") as fh:
         json.dump(sidecar, fh, indent=2, ensure_ascii=False)
     os.replace(tmp, out_path)
+    remote_store.push_file(out_path)
     print("[transcript_review] wrote %s" % out_path)
 
     proofreader.close()
@@ -812,6 +814,7 @@ def record_grammar_decisions(history_path, accepted, rejected):
             "reject": clean(rejected),
         }, fh, indent=2, ensure_ascii=False)
     os.replace(tmp, out)
+    remote_store.push_file(out)
     print("[transcript_review] wrote %s" % out)
 
 

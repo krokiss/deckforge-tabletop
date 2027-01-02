@@ -2075,10 +2075,18 @@ def _deployment_health():
             lt_state["ready"] = True
     except Exception:
         lt_state = {"ready": False, "warmed": False, "error": "unavailable"}
+    storage = "local"
+    try:
+        import remote_store
+        if remote_store.configured():
+            storage = "supabase"
+    except Exception:
+        pass
     return {
         "app": "DeckForge",
         "server": SERVER_VERSION,
         "aar_version": AAR_VERSION,
+        "history_storage": storage,
         "language_tool_package": lt_pkg,
         "java": java_ok,
         "language_tool_files": lt_files,
@@ -2496,6 +2504,14 @@ def main():
     ap.add_argument("--port", type=int, default=int(os.environ.get("PORT", 8420)))
     ap.add_argument("--host", default=os.environ.get("HOST", "127.0.0.1"))
     args = ap.parse_args()
+    # Pull the saved history from remote storage before taking requests, so a
+    # new instance (or a wake from sleep) has the same records again.
+    try:
+        import remote_store
+        if remote_store.configured():
+            remote_store.sync_down(store.HISTORY_DIR)
+    except Exception as exc:  # noqa: BLE001 - the server still starts
+        print("[server] history sync failed: %s" % exc, file=sys.stderr)
     try:
         httpd = ThreadingHTTPServer((args.host, args.port), Handler)
     except OSError as exc:

@@ -93,6 +93,42 @@ can only host **static files**, not a Python server. Two ways to use it:
 2. **The app itself**: not possible on Pages — the editor/dashboard needs
    the API. Use Koyeb/Replit for that.
 
+## Keep history on the free tier (Supabase Storage)
+
+Render's free tier has an ephemeral disk: completed exercises and their
+review sidecars in `data/history/` are lost on redeploy or wake from sleep.
+Set these environment variables on Render to keep them in a private Supabase
+Storage bucket as well:
+
+| Variable | Value |
+|---|---|
+| `SUPABASE_URL` | Project URL, `https://<project_ref>.supabase.co` |
+| `SUPABASE_SERVICE_ROLE_KEY` | Service role key (server only, never in the browser) |
+| `SUPABASE_BUCKET` | Optional, default `deckforge-history` |
+
+Setup:
+
+1. Create a project at <https://supabase.com/dashboard>.
+2. Go to **Storage → New bucket**, create a private bucket named
+   `deckforge-history`.
+3. Copy the project URL and the service role key from **Project Settings →
+   API** (or **API Keys**).
+4. On Render: **Environment** → add `SUPABASE_URL`,
+   `SUPABASE_SERVICE_ROLE_KEY`, and `SUPABASE_BUCKET` → Deploy.
+
+How it works:
+
+- At server start, every `.json` file in the bucket (exercise history,
+  `.reviewed.json`, `.grammar_decisions.json`) is copied into
+  `data/history/` before the server takes requests.
+- Each save, review run, grammar decision save, and exercise delete also
+  writes to the bucket. A failed upload is logged and does not block the
+  local save.
+- Without these variables the app runs as before and stores history only on
+  the local disk. `/healthz` reports `history_storage` as `supabase` or
+  `local`.
+- `data/decks.json` is not uploaded; it stays in the repo and image.
+
 ## Important: data persistence on free hosts
 
 Free-tier instances (Koyeb, Render, Replit free) have **ephemeral storage**
