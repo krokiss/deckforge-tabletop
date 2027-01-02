@@ -132,20 +132,13 @@ def _synthetic_history(tmp_path):
 
 class _ReviewIntegrationTestsBase(unittest.TestCase):
     def setUp(self):
-        data_dir = os.path.join(ROOT, "data")
-        os.makedirs(data_dir, exist_ok=True)
-        self.tmp_path = os.path.join(data_dir, "tmp_review_history.json")
-        if os.path.isfile(self.tmp_path):
-            os.remove(self.tmp_path)
+        self._tmp_dir = tempfile.TemporaryDirectory()
+        self.tmp_path = os.path.join(self._tmp_dir.name, "tmp_review_history.json")
         with open(self.tmp_path, "w", encoding="utf-8") as f:
             json.dump(_synthetic_history(self.tmp_path), f)
 
     def tearDown(self):
-        try:
-            os.remove(self.tmp_path)
-            os.remove(self.tmp_path.replace(".json", ".reviewed.json"))
-        except OSError:
-            pass
+        self._tmp_dir.cleanup()
 
 
 class ProofreaderTests(unittest.TestCase):
