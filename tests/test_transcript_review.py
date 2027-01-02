@@ -9,6 +9,7 @@ the question-response table review, and the accept/reject decision flow.
 import json
 import os
 import sys
+import tempfile
 import unittest
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
@@ -244,9 +245,8 @@ class ProofreaderTests(unittest.TestCase):
         self.assertEqual(finalized[1]["summary"], "The team debated it.")
 
     def test_record_grammar_decisions_writes_file(self):
-        history_path = os.path.join(ROOT, "data", "tmp_grammar_decisions_review.json")
-        os.makedirs(os.path.dirname(history_path), exist_ok=True)
-        try:
+        with tempfile.TemporaryDirectory() as td:
+            history_path = os.path.join(td, "tmp_grammar_decisions_review.json")
             with open(history_path, "w", encoding="utf-8") as f:
                 json.dump({"name": "test"}, f)
             tr.record_grammar_decisions(history_path, [4], [8])
@@ -255,12 +255,6 @@ class ProofreaderTests(unittest.TestCase):
                 decisions = json.load(f)
             self.assertEqual(decisions["accept"], [4])
             self.assertEqual(decisions["reject"], [8])
-        finally:
-            for suffix in ("", ".grammar_decisions.json"):
-                try:
-                    os.remove(history_path + suffix)
-                except OSError:
-                    pass
 
 
     def test_aar_render_flags_placeholder(self):
@@ -413,8 +407,8 @@ class ReviewIntegrationTests(_ReviewIntegrationTestsBase):
         self.assertEqual(decisions["reject"], [{"question": "Q2", "offset": 9}])
 
     def test_record_grammar_decisions_accepts_and_rejects(self):
-        history_path = os.path.join(ROOT, "data", "tmp_grammar_decisions_review.json")
-        try:
+        with tempfile.TemporaryDirectory() as td:
+            history_path = os.path.join(td, "tmp_grammar_decisions_review.json")
             with open(history_path, "w", encoding="utf-8") as f:
                 json.dump({"name": "test", "slides": [], "transcript": [], "live_responses": {}}, f)
             tr.record_grammar_decisions(history_path, [4, 12], [8])
@@ -423,12 +417,6 @@ class ReviewIntegrationTests(_ReviewIntegrationTestsBase):
                 decisions = json.load(f)
             self.assertEqual(decisions["accept"], [4, 12])
             self.assertEqual(decisions["reject"], [8])
-        finally:
-            for suffix in ("", ".grammar_decisions.json"):
-                try:
-                    os.remove(history_path + suffix)
-                except OSError:
-                    pass
 
 
 if __name__ == "__main__":
