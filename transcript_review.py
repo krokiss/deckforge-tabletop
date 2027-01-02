@@ -464,6 +464,11 @@ def _audit_pass(check):
     return True
 
 
+def sidecar_path(history_path):
+    """Return the .reviewed.json sidecar path for a history file."""
+    return os.path.splitext(history_path)[0] + ".reviewed.json"
+
+
 def run_review(history_path):
     """Review one exercise history file and write a .reviewed.json sidecar."""
     with open(history_path, encoding="utf-8") as fh:
@@ -514,7 +519,7 @@ def run_review(history_path):
         "audit": audit,
     }
 
-    out_path = os.path.splitext(history_path)[0] + ".reviewed.json"
+    out_path = sidecar_path(history_path)
     tmp = out_path + ".tmp"
     with open(tmp, "w", encoding="utf-8") as fh:
         json.dump(sidecar, fh, indent=2, ensure_ascii=False)
@@ -721,9 +726,9 @@ def review_status_for(history_path):
     empty = {"has_sidecar": False, "pending_drafts": 0, "audit_pass": None, "audit_notes": []}
     if not history_path:
         return empty
-    sidecar_path = os.path.splitext(history_path)[0] + ".reviewed.json"
+    sc_path = sidecar_path(history_path)
     try:
-        with open(sidecar_path, encoding="utf-8") as fh:
+        with open(sc_path, encoding="utf-8") as fh:
             sidecar = json.load(fh)
     except (OSError, ValueError):
         return empty
@@ -752,9 +757,9 @@ def finalized_reviews_for(history_path):
     Accepted corrections replace the summary text. Rejected items and items
     with no decision keep the original text. Returns [] when there is no sidecar.
     """
-    sidecar_path = os.path.splitext(history_path)[0] + ".reviewed.json"
+    sc_path = sidecar_path(history_path)
     try:
-        with open(sidecar_path, encoding="utf-8") as fh:
+        with open(sc_path, encoding="utf-8") as fh:
             sidecar = json.load(fh)
     except (OSError, ValueError):
         return []
@@ -827,9 +832,9 @@ def main():
         print("not found: %s" % args.history, file=sys.stderr)
         return 2
 
-    sidecar_path = os.path.splitext(args.history)[0] + ".reviewed.json"
-    if os.path.isfile(sidecar_path):
-        with open(sidecar_path, encoding="utf-8") as fh:
+    sc_path = sidecar_path(args.history)
+    if os.path.isfile(sc_path):
+        with open(sc_path, encoding="utf-8") as fh:
             sidecar = json.load(fh)
     else:
         sidecar = run_review(args.history)

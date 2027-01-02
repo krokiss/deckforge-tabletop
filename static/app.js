@@ -2337,6 +2337,11 @@ function renderDashboard() {
   `;
 }
 
+/* Wording for the audit badge and the modal header. */
+function _auditLabel(pass) {
+  return pass ? 'Audit: ready' : 'Audit: not ready';
+}
+
 /* Dashboard Review column: pending grammar drafts and audit state for one record. */
 function _reviewCellHtml(ex) {
   const r = ex && ex.review;
@@ -2350,9 +2355,9 @@ function _reviewCellHtml(ex) {
   }
   if (r.audit_pass === false) {
     const note = (r.audit_notes || []).join(' ');
-    parts.push(`<span class="dash-badge review-fail" title="${esc(note || 'Audit checklist did not pass')}">Audit: not ready</span>`);
+    parts.push(`<span class="dash-badge review-fail" title="${esc(note || 'Audit checklist did not pass')}">${_auditLabel(false)}</span>`);
   } else if (r.audit_pass === true) {
-    parts.push('<span class="dash-badge review-ok">Audit: ready</span>');
+    parts.push(`<span class="dash-badge review-ok">${_auditLabel(true)}</span>`);
   }
   if (!parts.length) return '<span class="dash-review-none">-</span>';
   return `<span class="dash-review-badges">${parts.join('')}</span>`;
@@ -2516,17 +2521,26 @@ function _grammarDecisionKey(item) {
   return { question: '', offset: Number(item) };
 }
 
+function _matchesKeyed(item, question, offset) {
+  const k = _grammarDecisionKey(item);
+  return k.question === question && k.offset === offset;
+}
+
+function _matchesLegacyOffset(item, offset) {
+  const k = _grammarDecisionKey(item);
+  return k.question === '' && k.offset === offset;
+}
+
 function _grammarDecisionFor(decisions, question, offset) {
   const accept = ((decisions && decisions.accept) || []).map(_grammarDecisionKey);
   const reject = ((decisions && decisions.reject) || []).map(_grammarDecisionKey);
   const q = String(question || '');
   const off = Number(offset);
-  const keyed = (list, want) => list.some(d => d.question === q && d.offset === off && want);
-  if (keyed(accept, true)) return 'accept';
-  if (keyed(reject, true)) return 'reject';
+  if (accept.some(d => _matchesKeyed(d, q, off))) return 'accept';
+  if (reject.some(d => _matchesKeyed(d, q, off))) return 'reject';
   /* Old offset-only entries still apply to every question with that offset. */
-  if (accept.some(d => !d.question && d.offset === off)) return 'accept';
-  if (reject.some(d => !d.question && d.offset === off)) return 'reject';
+  if (accept.some(d => _matchesLegacyOffset(d, off))) return 'accept';
+  if (reject.some(d => _matchesLegacyOffset(d, off))) return 'reject';
   return '';
 }
 
@@ -2538,16 +2552,16 @@ function renderGrammarReview() {
   const audit = sidecar.audit || {};
   const decisions = reviewState.data.decisions || {};
   const notes = audit.notes || [];
-  let html = `<p class="review-audit ${audit.pass ? 'ok' : 'bad'}">Audit: ${audit.pass ? 'ready' : 'not ready'}${notes.length ? ' - ' + esc(notes.join(' ')) : ''}</p>`;
+  let html = `<p class="review-audit ${audit.pass ? 'ok' : 'bad'}">${_auditLabel(audit.pass)}${notes.length ? ' - ' + esc(notes.join(' ')) : ''}</p>`;
   let pendingCount = 0;
   questions.forEach(q => {
     const pending = q.pending || [];
     if (!pending.length) return;
     pendingCount += pending.length;
+    const qText = String(q.question || '');
     html += `<div class="review-q"><h3>${esc(q.question || 'Question')}</h3>`;
     html += `<p class="review-summary">${esc(q.summary || '')}</p>`;
     pending.forEach(p => {
-      const qText = String(q.question || '');
       const d = _grammarDecisionFor(decisions, qText, Number(p.offset));
       html += `<div class="review-issue">
         <div class="review-change"><span class="review-before">${esc(p.before || '')}</span> &rarr; <span class="review-after">${esc(p.after || '')}</span></div>
@@ -2572,14 +2586,8 @@ function setGrammarDecision(question, offset, decision) {
   const dec = reviewState.data.decisions || { accept: [], reject: [] };
   const q = String(question || '');
   const off = Number(offset);
-  const isKeyed = (x) => {
-    const k = _grammarDecisionKey(x);
-    return k.question !== '' && k.question === q && k.offset === off;
-  };
-  const isLegacyOff = (x) => {
-    const k = _grammarDecisionKey(x);
-    return k.question === '' && k.offset === off;
-  };
+  const isKeyed = (x) => q !== '' && _matchesKeyed(x, q, off);
+  const isLegacyOff = (x) => _matchesLegacyOffset(x, off);
   const current = _grammarDecisionFor(dec, q, off);
   const wasSame = current === decision;
   const hadKeyed = (dec.accept || []).concat(dec.reject || []).some(isKeyed);

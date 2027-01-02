@@ -2284,7 +2284,7 @@ class Handler(BaseHTTPRequestHandler):
                     self._json(404, {"error": "exercise not found"})
                 else:
                     import transcript_review as tr
-                    sidecar_path = os.path.splitext(history_path)[0] + ".reviewed.json"
+                    sidecar_path = tr.sidecar_path(history_path)
                     if os.path.isfile(sidecar_path):
                         with open(sidecar_path, encoding="utf-8") as f:
                             sidecar = json.load(f)
